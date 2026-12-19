@@ -1,139 +1,211 @@
-import {openDB, type DBSchema} from 'idb'
-import {sha256} from '@noble/hashes/sha2.js'
-import {bytesToHex} from '@noble/hashes/utils.js'
+import { openDB, type DBSchema } from 'idb'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import packs from '../packs.json'
 
 export type Pack = keyof typeof packs
-export type Kind = 'PDF'|'Text'|'Markdown'|'Article'
+export type Kind = 'PDF' | 'Text' | 'Markdown' | 'Article'
 export type Segment = {
-  text:string, block:number, type?:'heading'|'bullet'|'quote'|'code'|'table', page?:number,
-  bounds?:number[][] // normalized left, top, width, height for PDF fragments
+  text: string
+  block: number
+  type?: 'heading' | 'bullet' | 'quote' | 'code' | 'table'
+  page?: number
+  bounds?: number[][] // normalized left, top, width, height for PDF fragments
 }
-export type Annotation = {index:number, note:string}
-export type Turn = {question:string, answer:string, refs:number[], engine:string, date:number, summary?:boolean}
+export type Annotation = { index: number; note: string }
+export type Turn = {
+  question: string
+  answer: string
+  refs: number[]
+  engine: string
+  date: number
+  summary?: boolean
+}
 export type RecordInfo = {
-  id:string, title:string, kind:Kind, created:number, last:number, art:number, parts:Segment[],
-  pageCount?:number, url?:string, pos:number, finished:boolean, favorite:boolean, marks:Annotation[],
-  chat:Turn[], starter?:boolean, audioVoice?:string, duration?:number, offset?:number
+  id: string
+  title: string
+  kind: Kind
+  created: number
+  last: number
+  art: number
+  parts: Segment[]
+  pageCount?: number
+  url?: string
+  pos: number
+  finished: boolean
+  favorite: boolean
+  marks: Annotation[]
+  chat: Turn[]
+  starter?: boolean
+  audioVoice?: string
+  duration?: number
+  offset?: number
 }
-export type Track = {blob:Blob, starts:number[], duration:number, voice:string}
+export type Track = { blob: Blob; starts: number[]; duration: number; voice: string }
 export interface LibraryDB extends DBSchema {
-  docs:{key:string,value:RecordInfo}
-  originals:{key:string,value:{data:ArrayBuffer,type:string}}
-  tracks:{key:string,value:Omit<Track,'blob'>&{data:ArrayBuffer}}
-  packs:{key:string,value:Record<string,number>}
-  chunks:{key:string,value:ArrayBuffer}
-  meta:{key:string,value:string}
+  docs: { key: string; value: RecordInfo }
+  originals: { key: string; value: { data: ArrayBuffer; type: string } }
+  tracks: { key: string; value: Omit<Track, 'blob'> & { data: ArrayBuffer } }
+  packs: { key: string; value: Record<string, number> }
+  chunks: { key: string; value: ArrayBuffer }
+  meta: { key: string; value: string }
 }
-export const db = openDB<LibraryDB>('doc-narrator',2,{
+export const db = openDB<LibraryDB>('doc-narrator', 2, {
   upgrade(database) {
-    if(database.objectStoreNames.contains('docs')){database.createObjectStore('chunks');return}
-    for(const name of ['docs','originals','tracks','packs','meta','chunks'] as const)database.createObjectStore(name)
-  }
+    if (database.objectStoreNames.contains('docs')) {
+      database.createObjectStore('chunks')
+      return
+    }
+    for (const name of ['docs', 'originals', 'tracks', 'packs', 'meta', 'chunks'] as const)
+      database.createObjectStore(name)
+  },
 })
 
-export const keyFor = (pack:Pack)=>pack+'-'+packs[pack].base.split('/').at(-2)
-export async function model(pack:Pack) {
-  const database=await db
-  const key=keyFor(pack)
-  const files=await database.get('packs',key)
-  if(!files) throw Error('Install '+packs[pack].name+' in Offline models first.')
-  const result:Record<string,Blob>={}
-  for(const [name,count] of Object.entries(files)){
-    const pieces:Blob[]=[]
-    for(let n=0;n<count;n++){
-      const chunk=await database.get('chunks',key+'/'+name+'/'+n)
-      if(!chunk)throw Error('Incomplete model. Remove and reinstall the pack.')
+export const keyFor = (pack: Pack) => pack + '-' + packs[pack].base.split('/').at(-2)
+export async function model(pack: Pack) {
+  const database = await db
+  const key = keyFor(pack)
+  const files = await database.get('packs', key)
+  if (!files) throw Error('Install ' + packs[pack].name + ' in Offline models first.')
+  const result: Record<string, Blob> = {}
+  for (const [name, count] of Object.entries(files)) {
+    const pieces: Blob[] = []
+    for (let n = 0; n < count; n++) {
+      const chunk = await database.get('chunks', key + '/' + name + '/' + n)
+      if (!chunk) throw Error('Incomplete model. Remove and reinstall the pack.')
       pieces.push(new Blob([chunk]))
     }
-    result[name]=new Blob(pieces)
+    result[name] = new Blob(pieces)
   }
   return result
 }
-export async function removePack(pack:Pack){
-  const idb=await db,key=keyFor(pack)
-  const tx=idb.transaction(['packs','chunks'],'readwrite')
-  await Promise.all([tx.objectStore('packs').delete(key),tx.objectStore('chunks').delete(IDBKeyRange.bound(key+'/',key+'/\uffff')),tx.done])
+export async function removePack(pack: Pack) {
+  const idb = await db,
+    key = keyFor(pack)
+  const tx = idb.transaction(['packs', 'chunks'], 'readwrite')
+  await Promise.all([
+    tx.objectStore('packs').delete(key),
+    tx.objectStore('chunks').delete(IDBKeyRange.bound(key + '/', key + '/\uffff')),
+    tx.done,
+  ])
 }
-export function bytesFor(pack:Pack){return packs[pack].files.reduce((n,file)=>n+Number(file[1]),0)}
-export async function install(pack:Pack,progress:(p:number)=>void, signal:AbortSignal) {
-  const files:Record<string,number>={}
-  const database=await db,key=keyFor(pack)
+export function bytesFor(pack: Pack) {
+  return packs[pack].files.reduce((n, file) => n + Number(file[1]), 0)
+}
+export async function install(pack: Pack, progress: (p: number) => void, signal: AbortSignal) {
+  const files: Record<string, number> = {}
+  const database = await db,
+    key = keyFor(pack)
   await removePack(pack)
-  try{
-  let received=0
-  const total=bytesFor(pack)
-  for(const [path,size,expected] of packs[pack].files) {
-    const name=String(path).split('/').pop()!
-    const response=await fetch('/models/'+name,{signal,cache:'no-store'})
-    if(!response.ok || !response.body)throw Error('Model unavailable. Connect to the app host and try again.')
-    const reader=response.body.getReader()
-    // WebKit can refuse Blob values. Store bounded byte arrays and only publish a complete manifest.
-    const batch=4*1024*1024
-    let buffer=new Uint8Array(batch),offset=0,n=0
-    async function flush(){
-      await database.put('chunks',buffer.slice(0,offset).buffer,key+'/'+name+'/'+n++)
-      offset=0
-    }
-    const hash=sha256.create()
-    let bytes=0
-    while(true){
-      const {done,value}=await reader.read()
-      if(done)break
-      bytes+=value.length
-      if(bytes>Number(size)){await reader.cancel(); throw Error('Unexpected model size. Please check the app host.')}
-      hash.update(value)
-      for(let i=0;i<value.length;){
-        const length=Math.min(batch-offset,value.length-i)
-        buffer.set(value.subarray(i,i+length),offset)
-        offset+=length;i+=length
-        if(offset===batch)await flush()
+  try {
+    let received = 0
+    const total = bytesFor(pack)
+    for (const [path, size, expected] of packs[pack].files) {
+      const name = String(path).split('/').pop()!
+      const response = await fetch('/models/' + name, { signal, cache: 'no-store' })
+      if (!response.ok || !response.body)
+        throw Error('Model unavailable. Connect to the app host and try again.')
+      const reader = response.body.getReader()
+      // WebKit can refuse Blob values. Store bounded byte arrays and only publish a complete manifest.
+      const batch = 4 * 1024 * 1024
+      let buffer = new Uint8Array(batch),
+        offset = 0,
+        n = 0
+      async function flush() {
+        await database.put('chunks', buffer.slice(0, offset).buffer, key + '/' + name + '/' + n++)
+        offset = 0
       }
-      received+=value.length
-      progress(received/total)
+      const hash = sha256.create()
+      let bytes = 0
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        bytes += value.length
+        if (bytes > Number(size)) {
+          await reader.cancel()
+          throw Error('Unexpected model size. Please check the app host.')
+        }
+        hash.update(value)
+        for (let i = 0; i < value.length;) {
+          const length = Math.min(batch - offset, value.length - i)
+          buffer.set(value.subarray(i, i + length), offset)
+          offset += length
+          i += length
+          if (offset === batch) await flush()
+        }
+        received += value.length
+        progress(received / total)
+      }
+      if (bytes !== size || bytesToHex(hash.digest()) !== expected)
+        throw Error('Incomplete download. Reconnect to the app host and try again.')
+      if (offset) await flush()
+      files[name] = n
     }
-    if(bytes!==size||bytesToHex(hash.digest())!==expected)throw Error('Incomplete download. Reconnect to the app host and try again.')
-    if(offset)await flush()
-    files[name]=n
+    signal.throwIfAborted()
+    await database.put('packs', files, key)
+  } catch (e) {
+    await removePack(pack)
+    throw e
   }
-  signal.throwIfAborted()
-  await database.put('packs',files,key)
-  }catch(e){await removePack(pack);throw e}
 }
-export async function saveDoc(doc:RecordInfo,source?:Blob){
-  const idb=await db
-  const raw=source&&{data:await source.arrayBuffer(),type:source.type}
-  const tx=idb.transaction(['docs','originals'],'readwrite')
-  await Promise.all([tx.objectStore('docs').put(doc,doc.id),raw&&tx.objectStore('originals').put(raw,doc.id),tx.done])
+export async function saveDoc(doc: RecordInfo, source?: Blob) {
+  const idb = await db
+  const raw = source && { data: await source.arrayBuffer(), type: source.type }
+  const tx = idb.transaction(['docs', 'originals'], 'readwrite')
+  const writes = [
+    tx.objectStore('docs').put(doc, doc.id),
+    raw && tx.objectStore('originals').put(raw, doc.id),
+    tx.done,
+  ]
+  // Signal the commit before navigation can discard a just-saved edit.
+  tx.commit?.()
+  await Promise.all(writes)
 }
-export async function dropDoc(id:string) {
-  const tx=(await db).transaction(['docs','tracks','originals'],'readwrite')
-  await Promise.all([tx.objectStore('docs').delete(id),tx.objectStore('tracks').delete(id),tx.objectStore('originals').delete(id),tx.done])
+export async function dropDoc(id: string) {
+  const tx = (await db).transaction(['docs', 'tracks', 'originals'], 'readwrite')
+  await Promise.all([
+    tx.objectStore('docs').delete(id),
+    tx.objectStore('tracks').delete(id),
+    tx.objectStore('originals').delete(id),
+    tx.done,
+  ])
 }
-export function seconds(d:RecordInfo) {
-  return d.duration||d.parts.reduce((n,p)=>n+p.text.split(/\s+/).length,0)*60/155
+export function seconds(d: RecordInfo) {
+  return d.duration || (d.parts.reduce((n, p) => n + p.text.split(/\s+/).length, 0) * 60) / 155
 }
-export function clock(n:number) {
-  const t=Math.max(0,Math.floor(n||0))
-  return (t>=3600?Math.floor(t/3600)+':':'')+String(Math.floor(t/60)%60).padStart(t>=3600?2:1,'0')+':'+String(t%60).padStart(2,'0')
+export function clock(n: number) {
+  const t = Math.max(0, Math.floor(n || 0))
+  return (
+    (t >= 3600 ? Math.floor(t / 3600) + ':' : '') +
+    String(Math.floor(t / 60) % 60).padStart(t >= 3600 ? 2 : 1, '0') +
+    ':' +
+    String(t % 60).padStart(2, '0')
+  )
 }
-export function progressOf(d:RecordInfo){return d.finished?100:Math.min(99,Math.round(100*d.pos/d.parts.length))}
-export function message(e:unknown){return e instanceof Error? e.message:String(e)}
-export async function addTrack(id:string,track:Track|null) {
-  const bytes=track?await track.blob.arrayBuffer():null
-  const tx=(await db).transaction(['docs','tracks'],'readwrite')
-  const docs=tx.objectStore('docs')
-  const doc=await docs.get(id)
-  if(!doc)throw Error('The document was removed.')
-  if(track&&bytes)await tx.objectStore('tracks').put({starts:track.starts,duration:track.duration,voice:track.voice,data:bytes},id)
+export function progressOf(d: RecordInfo) {
+  return d.finished ? 100 : Math.min(99, Math.round((100 * d.pos) / d.parts.length))
+}
+export function message(e: unknown) {
+  return e instanceof Error ? e.message : String(e)
+}
+export async function addTrack(id: string, track: Track | null) {
+  const bytes = track ? await track.blob.arrayBuffer() : null
+  const tx = (await db).transaction(['docs', 'tracks'], 'readwrite')
+  const docs = tx.objectStore('docs')
+  const doc = await docs.get(id)
+  if (!doc) throw Error('The document was removed.')
+  if (track && bytes)
+    await tx
+      .objectStore('tracks')
+      .put({ starts: track.starts, duration: track.duration, voice: track.voice, data: bytes }, id)
   else await tx.objectStore('tracks').delete(id)
-  const patch={duration:track?.duration,audioVoice:track?.voice,offset:undefined}
-  await docs.put({...doc,...patch},id)
+  const patch = { duration: track?.duration, audioVoice: track?.voice, offset: undefined }
+  await docs.put({ ...doc, ...patch }, id)
   await tx.done
   return patch
 }
 
-export async function original(id:string) {
- const file=await (await db).get('originals',id)
- return file instanceof Blob?file:file&&new Blob([file.data],{type:file.type})
+export async function original(id: string) {
+  const file = await (await db).get('originals', id)
+  return file instanceof Blob ? file : file && new Blob([file.data], { type: file.type })
 }

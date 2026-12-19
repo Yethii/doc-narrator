@@ -1,257 +1,378 @@
-import {db, message, seconds, type RecordInfo, type Track} from '../data/store'
-import {Synth,localSpeakers} from './voice'
+import { db, message, seconds, type RecordInfo, type Track } from '../data/store'
+import { Synth, localSpeakers } from './voice'
 import baked from '../data/sample-audio.json'
 
-export type Progress = Pick<RecordInfo,'pos'|'offset'|'finished'>
-export type PlayerView={id:string,index:number,status:'paused'|'playing'|'loading',elapsed:number,total:number,ready:boolean}
-const initial:PlayerView={id:'',index:0,status:'paused',elapsed:0,total:0,ready:false}
-export const samples:Record<string,Omit<Track,'blob'>>=baked
-export async function trackFor(doc:RecordInfo):Promise<Track|undefined>{
-  const saved=await (await db).get('tracks',doc.id)
-  if(saved){const {data,...meta}=saved;return data?{...meta,blob:new Blob([data],{type:'audio/mpeg'})}:saved as unknown as Track}
-  if(doc.starter&&samples[doc.id]){
-    const response=await fetch('/listen/'+doc.id+'.mp3')
-    if(!response.ok)throw Error('Sample unavailable. Reopen the app while connected to the host.')
-    return {...samples[doc.id],blob:await response.blob()}
+export type Progress = Pick<RecordInfo, 'pos' | 'offset' | 'finished'>
+export type PlayerView = {
+  id: string
+  index: number
+  status: 'paused' | 'playing' | 'loading'
+  elapsed: number
+  total: number
+  ready: boolean
+}
+const initial: PlayerView = { id: '', index: 0, status: 'paused', elapsed: 0, total: 0, ready: false }
+export const samples: Record<string, Omit<Track, 'blob'>> = baked
+export async function trackFor(doc: RecordInfo): Promise<Track | undefined> {
+  const saved = await (await db).get('tracks', doc.id)
+  if (saved) {
+    const { data, ...meta } = saved
+    return data
+      ? { ...meta, blob: new Blob([data], { type: 'audio/mpeg' }) }
+      : (saved as unknown as Track)
+  }
+  if (doc.starter && samples[doc.id]) {
+    const response = await fetch('/listen/' + doc.id + '.mp3')
+    if (!response.ok) throw Error('Sample unavailable. Reopen the app while connected to the host.')
+    return { ...samples[doc.id], blob: await response.blob() }
   }
 }
-export function atTime(starts:number[],t:number){
+export function atTime(starts: number[], t: number) {
   // Media elements round fractional seek times. Tolerate a few milliseconds at a cue.
-  let a=0,b=starts.length
-  while(a+1<b){const m=(a+b)>>1;if(starts[m]<=t+0.003)a=m;else b=m}
+  let a = 0,
+    b = starts.length
+  while (a + 1 < b) {
+    const m = (a + b) >> 1
+    if (starts[m] <= t + 0.003) a = m
+    else b = m
+  }
   return a
 }
 export class Player {
-  private state={...initial}
-  get=()=>this.state
-  private watchers=new Set<()=>void>()
-  listen=(fn:()=>void)=>{this.watchers.add(fn); return ()=>{this.watchers.delete(fn)}}
-  private current?:RecordInfo
-  private audio=new Audio()
-  private track?:Track
-  private url=''
-  private version=0
-  private utterance?:SpeechSynthesisUtterance
-  private live=new Synth()
-  private queue=new Map<number,Promise<Track>>()
-  private loadedClip=-1
-  private lastWrite=0
-  private endOfTrack=false
-  speed=Number(localStorage.getItem('speed'))||1
-  voice=localStorage.getItem('voice')||'system'
-  save:(id:string,p:Progress)=>void=()=>{}
-  problem:(s:string,models?:boolean)=>void=()=>{}
-  private emit(changes:Partial<PlayerView>){
-    this.state={...this.state,...changes}
-    for(const fn of this.watchers)fn()
-    if(navigator.mediaSession){
-      navigator.mediaSession.playbackState=this.state.status==='playing'?'playing':'paused'
+  private state = { ...initial }
+  get = () => this.state
+  private watchers = new Set<() => void>()
+  listen = (fn: () => void) => {
+    this.watchers.add(fn)
+    return () => {
+      this.watchers.delete(fn)
     }
   }
-  private persist(finished=false) {
-    if(!this.current)return
-    this.lastWrite=Date.now()
-    this.save(this.current.id,{pos:this.state.index,offset:this.track?this.state.elapsed:undefined,finished})
+  private current?: RecordInfo
+  private audio = new Audio()
+  private track?: Track
+  private url = ''
+  private version = 0
+  private utterance?: SpeechSynthesisUtterance
+  private live = new Synth()
+  private queue = new Map<number, Promise<Track>>()
+  private loadedClip = -1
+  private lastWrite = 0
+  private endOfTrack = false
+  speed = Number(localStorage.getItem('speed')) || 1
+  voice = localStorage.getItem('voice') || 'system'
+  save: (id: string, p: Progress) => void = () => {}
+  problem: (s: string, models?: boolean) => void = () => {}
+  private emit(changes: Partial<PlayerView>) {
+    this.state = { ...this.state, ...changes }
+    for (const fn of this.watchers) fn()
+    if (navigator.mediaSession) {
+      navigator.mediaSession.playbackState = this.state.status === 'playing' ? 'playing' : 'paused'
+    }
   }
-  constructor(){
-    this.audio.preload='auto'
-    this.audio.addEventListener('timeupdate',this.sync)
-    this.audio.addEventListener('ended',()=>this.advance())
-    this.audio.addEventListener('play',()=>{if(this.url)this.emit({status:'playing'})})
-    this.audio.addEventListener('pause',()=>{
-      if(this.url&&!this.audio.ended&&this.audio.paused&&this.state.status==='playing'){
-        this.emit({status:'paused'});this.persist()
+  private persist(finished = false) {
+    if (!this.current) return
+    this.lastWrite = Date.now()
+    this.save(this.current.id, {
+      pos: this.state.index,
+      offset: this.track ? this.state.elapsed : undefined,
+      finished,
+    })
+  }
+  constructor() {
+    this.audio.preload = 'auto'
+    this.audio.addEventListener('timeupdate', this.sync)
+    this.audio.addEventListener('ended', () => this.advance())
+    this.audio.addEventListener('play', () => {
+      if (this.url) this.emit({ status: 'playing' })
+    })
+    this.audio.addEventListener('pause', () => {
+      if (this.url && !this.audio.ended && this.audio.paused && this.state.status === 'playing') {
+        this.emit({ status: 'paused' })
+        this.persist()
       }
     })
-    window.addEventListener('pagehide',()=>{if(this.state.status==='playing')this.persist()})
-    document.addEventListener('visibilitychange',()=>{if(this.track&&this.state.status==='playing'){this.sync();this.persist()}})
-    const media=navigator.mediaSession
-    if(media){
-      const actions:Partial<Record<MediaSessionAction,MediaSessionActionHandler>>={
-        play:()=>this.play(),pause:()=>this.pause(),stop:()=>this.pause(),
-        nexttrack:()=>this.skip(1),previoustrack:()=>this.skip(-1),
-        seekforward:d=>this.seek(this.state.elapsed+(d.seekOffset??15)),
-        seekbackward:d=>this.seek(this.state.elapsed-(d.seekOffset??15)),
-        seekto:d=>this.seek(d.seekTime??0)
+    window.addEventListener('pagehide', () => {
+      if (this.state.status === 'playing') this.persist()
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (this.track && this.state.status === 'playing') {
+        this.sync()
+        this.persist()
       }
-      for (const [key,fn] of Object.entries(actions))try{media.setActionHandler(key as MediaSessionAction,fn)}catch{/* Unsupported by this browser. */}
+    })
+    const media = navigator.mediaSession
+    if (media) {
+      const actions: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
+        play: () => this.play(),
+        pause: () => this.pause(),
+        stop: () => this.pause(),
+        nexttrack: () => this.skip(1),
+        previoustrack: () => this.skip(-1),
+        seekforward: (d) => this.seek(this.state.elapsed + (d.seekOffset ?? 15)),
+        seekbackward: (d) => this.seek(this.state.elapsed - (d.seekOffset ?? 15)),
+        seekto: (d) => this.seek(d.seekTime ?? 0),
+      }
+      for (const [key, fn] of Object.entries(actions))
+        try {
+          media.setActionHandler(key as MediaSessionAction, fn)
+        } catch {
+          /* Unsupported by this browser. */
+        }
     }
   }
-  private sync=()=>{
-    if(!this.track||!this.url||!this.current||this.audio.ended)return
-    const time=this.audio.currentTime, index=atTime(this.track.starts,time)
-    const changed=this.state.index!==index
-    this.emit({elapsed:time,index})
-    if(changed||Date.now()-this.lastWrite>5000)this.persist()
-    try{
-      navigator.mediaSession?.setPositionState({duration:this.track.duration,playbackRate:this.speed,position:Math.min(time,this.track.duration)})
-    }catch{/* Optional hardware seek display. */}
+  private sync = () => {
+    if (!this.track || !this.url || !this.current || this.audio.ended) return
+    const time = this.audio.currentTime,
+      index = atTime(this.track.starts, time)
+    const changed = this.state.index !== index
+    this.emit({ elapsed: time, index })
+    if (changed || Date.now() - this.lastWrite > 5000) this.persist()
+    try {
+      navigator.mediaSession?.setPositionState({
+        duration: this.track.duration,
+        playbackRate: this.speed,
+        position: Math.min(time, this.track.duration),
+      })
+    } catch {
+      /* Optional hardware seek display. */
+    }
   }
-  private setAudio(blob?:Blob){
-    this.url&&URL.revokeObjectURL(this.url)
-    this.url=''
+  private setAudio(blob?: Blob) {
+    this.url && URL.revokeObjectURL(this.url)
+    this.url = ''
     this.audio.pause()
-    this.loadedClip=-1
-    if(blob){
-      this.url=URL.createObjectURL(blob)
-      this.audio.src=this.url
-      this.audio.defaultPlaybackRate=this.speed
-      this.audio.playbackRate=this.speed
-    }else{
-      this.audio.removeAttribute('src');this.audio.load()
+    this.loadedClip = -1
+    if (blob) {
+      this.url = URL.createObjectURL(blob)
+      this.audio.src = this.url
+      this.audio.defaultPlaybackRate = this.speed
+      this.audio.playbackRate = this.speed
+    } else {
+      this.audio.removeAttribute('src')
+      this.audio.load()
     }
   }
-  private clearLive(){
+  private clearLive() {
     this.live.close()
     this.queue.clear()
-    if(this.utterance){this.utterance=undefined; window.speechSynthesis?.cancel()}
+    if (this.utterance) {
+      this.utterance = undefined
+      window.speechSynthesis?.cancel()
+    }
   }
-  close(){
+  releaseVoice() {
+    if (!this.track) {
+      this.clearLive()
+      this.setAudio()
+    }
+  }
+  close() {
     ++this.version
     this.clearLive()
-    this.track=undefined
-    this.current=undefined
+    this.track = undefined
+    this.current = undefined
     this.setAudio()
     this.emit(initial)
-    if(navigator.mediaSession)navigator.mediaSession.metadata=null
+    if (navigator.mediaSession) navigator.mediaSession.metadata = null
   }
-  async select(doc:RecordInfo,autoplay=false,force=false){
-    if(this.current?.id===doc.id&&!force){if(autoplay)this.play();return}
-    if(this.current&&this.state.status==='playing')this.persist()
+  async select(doc: RecordInfo, autoplay = false, force = false) {
+    if (this.current?.id === doc.id && !force) {
+      if (autoplay) this.play()
+      return
+    }
+    if (this.current && this.state.status === 'playing') this.persist()
     this.close()
-    const v=this.version
-    this.current=doc
-    this.endOfTrack=doc.finished
-    const index=doc.pos
-    this.emit({id:doc.id,index,elapsed:seconds(doc)*index/doc.parts.length,total:seconds(doc),status:autoplay?'loading':'paused'})
-    if(navigator.mediaSession&&typeof MediaMetadata!=='undefined'){
-      navigator.mediaSession.metadata=new MediaMetadata({title:doc.title,artist:'Doc Narrator',artwork:[{src:'/icon-512.png',sizes:'512x512',type:'image/png'}]})
+    const v = this.version
+    this.current = doc
+    this.endOfTrack = doc.finished
+    const index = doc.pos
+    this.emit({
+      id: doc.id,
+      index,
+      elapsed: (seconds(doc) * index) / doc.parts.length,
+      total: seconds(doc),
+      status: autoplay ? 'loading' : 'paused',
+    })
+    if (navigator.mediaSession && typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: doc.title,
+        artist: 'Doc Narrator',
+        artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      })
     }
-    if(doc.audioVoice){
-      try{
-        const track=await trackFor(doc)
-        if(v!==this.version)return
-        if(track){
-          this.track=track
+    if (doc.audioVoice) {
+      try {
+        const track = await trackFor(doc)
+        if (v !== this.version) return
+        if (track) {
+          this.track = track
           this.setAudio(track.blob)
-          const time=doc.offset??track.starts[index]??0
-          this.audio.currentTime=time
-          this.emit({ready:true,elapsed:time,total:track.duration})
+          const time = doc.offset ?? track.starts[index] ?? 0
+          this.audio.currentTime = time
+          this.emit({ ready: true, elapsed: time, total: track.duration })
         }
-      }catch(e){if(v===this.version)this.problem(message(e))}
+      } catch (e) {
+        if (v === this.version) this.problem(message(e))
+      }
     }
-    if(v===this.version&&autoplay)this.play()
+    if (v === this.version && autoplay) this.play()
   }
-  setSpeed(n:number){
-    this.speed=n
-    this.audio.playbackRate=n
-    this.audio.defaultPlaybackRate=n
-    localStorage.setItem('speed',String(n))
-    if(this.utterance&&this.state.status==='playing'){this.pause();this.play()}
+  setSpeed(n: number) {
+    this.speed = n
+    this.audio.playbackRate = n
+    this.audio.defaultPlaybackRate = n
+    localStorage.setItem('speed', String(n))
+    if (this.utterance && this.state.status === 'playing') {
+      this.pause()
+      this.play()
+    }
     this.emit({})
   }
-  setVoice(id:string){
-    if(!this.track){this.pause();this.clearLive();this.setAudio()}
-    this.voice=id
-    localStorage.setItem('voice',id)
+  setVoice(id: string) {
+    if (!this.track) {
+      this.pause()
+      this.clearLive()
+      this.setAudio()
+    }
+    this.voice = id
+    localStorage.setItem('voice', id)
     this.emit({})
   }
-  seek(time:number){
-    if(!this.current)return
-    const t=Math.min(this.state.total,Math.max(0,time))
-    if(this.track){
-      this.audio.currentTime=t
-      this.endOfTrack=false
-      this.emit({elapsed:t,index:atTime(this.track.starts,t)})
+  seek(time: number) {
+    if (!this.current) return
+    const t = Math.min(this.state.total, Math.max(0, time))
+    if (this.track) {
+      this.audio.currentTime = t
+      this.endOfTrack = false
+      this.emit({ elapsed: t, index: atTime(this.track.starts, t) })
       this.persist()
-    }else this.jump(Math.floor(t/this.state.total*this.current.parts.length))
+    } else this.jump(Math.floor((t / this.state.total) * this.current.parts.length))
   }
-  skip(delta:number){this.jump(this.state.index+delta)}
-  jump(i:number,play=this.state.status!=='paused'){
-    if(!this.current)return
-    const index=Math.max(0,Math.min(i,this.current.parts.length-1))
-    this.endOfTrack=false
-    if(this.track){
-      this.seek(this.track.starts[index]||0)
-      if(play&&this.audio.paused)this.play()
-      else if(!play)this.pause()
+  skip(delta: number) {
+    this.jump(this.state.index + delta)
+  }
+  jump(i: number, play = this.state.status !== 'paused') {
+    if (!this.current) return
+    const index = Math.max(0, Math.min(i, this.current.parts.length - 1))
+    this.endOfTrack = false
+    if (this.track) {
+      this.seek(this.track.starts[index] || 0)
+      if (play && this.audio.paused) this.play()
+      else if (!play) this.pause()
       return
     }
     this.pause()
-    if(!this.queue.has(index))this.clearLive()
+    if (!this.queue.has(index)) this.clearLive()
     this.setAudio()
-    this.emit({index,elapsed:this.state.total*index/this.current.parts.length})
+    this.emit({ index, elapsed: (this.state.total * index) / this.current.parts.length })
     this.persist()
-    if(play)this.play()
+    if (play) this.play()
   }
-  pause(){
+  pause() {
     ++this.version
     this.audio.pause()
-    if(this.utterance){this.utterance=undefined; window.speechSynthesis?.cancel()}
-    this.emit({status:'paused'})
+    if (this.utterance) {
+      this.utterance = undefined
+      window.speechSynthesis?.cancel()
+    }
+    this.emit({ status: 'paused' })
     this.persist(this.endOfTrack)
   }
-  toggle(){if(this.state.status==='paused')this.play();else this.pause()}
-  private advance(){
-    if(!this.current)return
-    if(!this.track&&this.state.index+1<this.current.parts.length){
+  toggle() {
+    if (this.state.status === 'paused') this.play()
+    else this.pause()
+  }
+  private advance() {
+    if (!this.current) return
+    if (!this.track && this.state.index + 1 < this.current.parts.length) {
       this.queue.delete(this.state.index)
-      this.jump(this.state.index+1,true)
-    }else{
-      this.endOfTrack=true
-      this.emit({status:'paused',elapsed:this.state.total,index:this.current.parts.length-1})
+      this.jump(this.state.index + 1, true)
+    } else {
+      this.endOfTrack = true
+      this.emit({ status: 'paused', elapsed: this.state.total, index: this.current.parts.length - 1 })
       this.persist(true)
     }
   }
-  private buffer(i:number){
-    if(!this.queue.has(i)){
-      const task=this.live.speak(this.voice,[this.current!.parts[i].text])
-      task.catch(()=>{}) // A pending prefetch can be canceled before it is consumed.
-      this.queue.set(i,task)
+  private buffer(i: number) {
+    if (!this.queue.has(i)) {
+      const task = this.live.speak(this.voice, [this.current!.parts[i].text])
+      task.catch(() => {}) // A pending prefetch can be canceled before it is consumed.
+      this.queue.set(i, task)
     }
     return this.queue.get(i)!
   }
-  async play(){
-    const doc=this.current
-    if(!doc||this.state.status==='playing')return
-    if(this.endOfTrack){this.jump(0,false)}
-    const v=++this.version
-    const i=this.state.index
-    this.emit({status:'loading'})
+  async play() {
+    const doc = this.current
+    if (!doc || this.state.status === 'playing') return
+    if (this.endOfTrack) {
+      this.jump(0, false)
+    }
+    const v = ++this.version
+    const i = this.state.index
+    this.emit({ status: 'loading' })
     this.persist()
-    try{
-      if(!this.track&&this.voice==='system'){
-        const all=localSpeakers()
-        const voice=all.find(s=>s.voiceURI===localStorage.getItem('systemVoice'))||all.find(s=>s.lang.startsWith('en'))||all[0]
-        if(!voice){
-          this.emit({status:'paused'})
-          this.problem('No local system voice was found. Install Kokoro for offline narration.',true);return
+    try {
+      if (!this.track && this.voice === 'system') {
+        const all = localSpeakers()
+        const voice =
+          all.find((s) => s.voiceURI === localStorage.getItem('systemVoice')) ||
+          all.find((s) => s.lang.startsWith('en')) ||
+          all[0]
+        if (!voice) {
+          this.emit({ status: 'paused' })
+          this.problem('No local system voice was found. Install Kokoro for offline narration.', true)
+          return
         }
-        const line=new SpeechSynthesisUtterance(doc.parts[i].text)
-        this.utterance=line
-        line.voice=voice;line.lang=voice.lang;line.rate=this.speed
-        line.onstart=()=>{if(v===this.version)this.emit({status:'playing'})}
-        line.onend=()=>{if(v===this.version){this.utterance=undefined;this.advance()}}
-        line.onerror=()=>{if(v===this.version){this.emit({status:'paused'});this.problem('Device voice failed. Select another local voice or install Kokoro.',true)}}
+        const line = new SpeechSynthesisUtterance(doc.parts[i].text)
+        this.utterance = line
+        line.voice = voice
+        line.lang = voice.lang
+        line.rate = this.speed
+        line.onstart = () => {
+          if (v === this.version) this.emit({ status: 'playing' })
+        }
+        line.onend = () => {
+          if (v === this.version) {
+            this.utterance = undefined
+            this.advance()
+          }
+        }
+        line.onerror = () => {
+          if (v === this.version) {
+            this.emit({ status: 'paused' })
+            this.problem('Device voice failed. Select another local voice or install Kokoro.', true)
+          }
+        }
         speechSynthesis.speak(line)
         return
       }
-      if(!this.track&&this.loadedClip!==i){
-        const clip=await this.buffer(i)
-        if(v!==this.version)return
+      if (!this.track && this.loadedClip !== i) {
+        const clip = await this.buffer(i)
+        if (v !== this.version) return
         this.setAudio(clip.blob)
-        this.loadedClip=i
-        if(i+1<doc.parts.length)this.buffer(i+1)
+        this.loadedClip = i
+        if (i + 1 < doc.parts.length) this.buffer(i + 1)
       }
-      this.audio.playbackRate=this.speed
+      this.audio.playbackRate = this.speed
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      try {
+        if (session) session.type = 'playback'
+      } catch {
+        /* Safari exposes this only on some versions. */
+      }
       await this.audio.play()
-      if(v===this.version)this.emit({status:'playing'})
-    }catch(e){
-      if(v!==this.version)return
-      this.emit({status:'paused'})
-      if(e instanceof Error&&e.name==='NotAllowedError')this.problem('Audio is ready. Tap Play to start.')
-      else{this.queue.delete(i);this.problem(message(e))}
+      if (v === this.version) this.emit({ status: 'playing' })
+    } catch (e) {
+      if (v !== this.version) return
+      this.emit({ status: 'paused' })
+      if (e instanceof Error && e.name === 'NotAllowedError')
+        this.problem('Audio is ready. Tap Play to start.')
+      else {
+        this.queue.delete(i)
+        this.problem(message(e))
+      }
     }
   }
 }
-export const player=new Player()
+export const player = new Player()

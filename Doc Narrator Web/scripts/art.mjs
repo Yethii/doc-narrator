@@ -1,11 +1,13 @@
 // Layered coastal landscape for the library and its first reading.
-import {Resvg} from '@resvg/resvg-js'
-import {writeFileSync} from 'node:fs'
-let seed=3801
-const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-function repeat(n,f){return Array.from({length:n},(_,i)=>f(i)).join('')}
-function coast(){
-return `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="430" viewBox="0 0 1440 430">
+import { Resvg } from '@resvg/resvg-js'
+import { writeFileSync } from 'node:fs'
+let seed = 3801
+const r = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+function repeat(n, f) {
+  return Array.from({ length: n }, (_, i) => f(i)).join('')
+}
+function coast() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="430" viewBox="0 0 1440 430">
 <defs>
 <linearGradient id="sky" x2="0.35" y2="1"><stop stop-color="#a7ceca"/><stop offset=".59" stop-color="#f6ebcd"/><stop offset="1" stop-color="#e5dfbd"/></linearGradient>
 <linearGradient id="sea" x2=".14" y2="1"><stop stop-color="#acccc0"/><stop offset="1" stop-color="#408985"/></linearGradient>
@@ -27,8 +29,45 @@ return `<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="430" viewBo
 <path fill="#789f92" d="M1440 155L1361 171 1345 185 1315 182 1286 197 1245 206 1208 224H1440Z"/>
 <path fill="url(#sea)" d="M0 221H1440V430H0Z"/>
 <path fill="#fff2c9" d="M778 222l403-1-71 4 28 3-186-2z"/>
-${repeat(200,()=>{const y=223+r()*208;const x=450+r()*1020;const width=4+r()*84;return '<path opacity="'+(.09+r()*.36)+'" fill="'+(r()<.7?'#f5f5d8':'#327572')+'" d="M'+x+' '+y+'l'+width+' -0.7 -'+width*.81+' '+(r()*2+1)+'z"/>'})}
-${repeat(95,()=>{const y=r()*177;const x=1052+(r()-.5)*(110+y*1.12);return '<path opacity="'+(.26+r()*.55)+'" stroke="#fff0c1" stroke-width="'+(1+r()*2)+'" d="M'+x+' '+(222+y)+'h'+(2+r()*36)+'"/>'})}
+${repeat(200, () => {
+  const y = 223 + r() * 208
+  const x = 450 + r() * 1020
+  const width = 4 + r() * 84
+  return (
+    '<path opacity="' +
+    (0.09 + r() * 0.36) +
+    '" fill="' +
+    (r() < 0.7 ? '#f5f5d8' : '#327572') +
+    '" d="M' +
+    x +
+    ' ' +
+    y +
+    'l' +
+    width +
+    ' -0.7 -' +
+    width * 0.81 +
+    ' ' +
+    (r() * 2 + 1) +
+    'z"/>'
+  )
+})}
+${repeat(95, () => {
+  const y = r() * 177
+  const x = 1052 + (r() - 0.5) * (110 + y * 1.12)
+  return (
+    '<path opacity="' +
+    (0.26 + r() * 0.55) +
+    '" stroke="#fff0c1" stroke-width="' +
+    (1 + r() * 2) +
+    '" d="M' +
+    x +
+    ' ' +
+    (222 + y) +
+    'h' +
+    (2 + r() * 36) +
+    '"/>'
+  )
+})}
 <path fill="#508781" d="M0 154L447 141 503 173 567 182 603 203 665 214 681 227 747 235 770 251 838 255 874 266 775 268 690 264 599 282H0Z"/>
 <path fill="#346962" d="M0 160L464 165 527 178 606 219 629 242 684 255 703 269 753 268 766 288 725 307 586 394 0 420Z"/>
 <g fill="#fffae4"><path d="M923 280l-2-42-22 42zM925 245l15 33-14 1z"/><path d="M822 238l-1-22-12 22z"/></g>
@@ -48,28 +87,97 @@ ${repeat(95,()=>{const y=r()*177;const x=1052+(r()-.5)*(110+y*1.12);return '<pat
 <path fill="#b55a35" d="M-66-5l18-16h28l13 14h-28l-13-10-13 12z"/>
 <path fill="#365c51" d="M-50 8V-3h6V8M-37 3v-6h5v6M-27 2v-6h5v6"/>
 </g>
-${repeat(11,i=>{const x=1350+i*11,y=201-r()*12,h=17+r()*45;return '<path d="M'+x+' '+y+'l-8 0 5 -14 -4 1 5 -12 -3 1 6 -'+h*.62+' 6 '+h*.62+' -2 -1 5 14 -4 -2 6 13Z" fill="#24534b"/>'})}
+${repeat(11, (i) => {
+  const x = 1350 + i * 11,
+    y = 201 - r() * 12,
+    h = 17 + r() * 45
+  return (
+    '<path d="M' +
+    x +
+    ' ' +
+    y +
+    'l-8 0 5 -14 -4 1 5 -12 -3 1 6 -' +
+    h * 0.62 +
+    ' 6 ' +
+    h * 0.62 +
+    ' -2 -1 5 14 -4 -2 6 13Z" fill="#24534b"/>'
+  )
+})}
 <path fill="#163f3b" d="M1440 243L1371 259 1290 293 1251 318 1229 321 1151 353 1114 356 1071 378 1011 391 981 414 921 430H1440Z"/>
 <path fill="#788e4f" d="M1440 236Q1334 251 1276 291L1302 285 1222 323 1307 307 1381 265 1440 277Z"/>
 <path fill="#c4a95f" d="M1440 277Q1405 254 1309 301Q1264 322 1237 337Q1353 296 1440 297Z"/>
 <path fill="#345e44" d="M1440 285Q1283 280 1184 380Q1277 329 1440 313Z"/>
 <path fill="#0d3334" d="M1440 330L1342 344 1317 350 1277 347 1234 365 1190 367 1137 392 1092 395 1031 430H1440Z"/>
-${repeat(250,i=>{const x=1070+r()*399,y=437-(x-1070)*.29+r()*30,h=16+r()*57,dx=-(r()-.2)*22;return '<path fill="'+['#214d3c','#315e43','#123d37','#0c3633','#567246'][i%5]+'" d="M'+x+' '+y+'q0 -'+h*.5+' '+dx+' -'+h+'q'+(8-dx)+' '+h*.6+' 4 '+h+'"/>'+(i%5?'':'<circle cx="'+(x+dx)+'" cy="'+(y-h)+'" r="'+(1+r()*4)+'" fill="'+(i%2?'#ef9c52':'#ffe5a1')+'"/>')})}
+${repeat(250, (i) => {
+  const x = 1070 + r() * 399,
+    y = 437 - (x - 1070) * 0.29 + r() * 30,
+    h = 16 + r() * 57,
+    dx = -(r() - 0.2) * 22
+  return (
+    '<path fill="' +
+    ['#214d3c', '#315e43', '#123d37', '#0c3633', '#567246'][i % 5] +
+    '" d="M' +
+    x +
+    ' ' +
+    y +
+    'q0 -' +
+    h * 0.5 +
+    ' ' +
+    dx +
+    ' -' +
+    h +
+    'q' +
+    (8 - dx) +
+    ' ' +
+    h * 0.6 +
+    ' 4 ' +
+    h +
+    '"/>' +
+    (i % 5
+      ? ''
+      : '<circle cx="' +
+        (x + dx) +
+        '" cy="' +
+        (y - h) +
+        '" r="' +
+        (1 + r() * 4) +
+        '" fill="' +
+        (i % 2 ? '#ef9c52' : '#ffe5a1') +
+        '"/>')
+  )
+})}
 <path fill="#154b47" d="M0 266L430 200Q540 245 586 310L647 345 704 358 738 388 813 407 835 430H0Z"/>
-<g fill="#254c47">${[[842,107,1.4],[916,77,.95],[886,134,.65],[1128,136,.9],[1149,119,.58]].map(([x,y,k])=>'<path transform="translate('+x+' '+y+') scale('+k+')" d="M-19-7Q-3-4 0 1Q7-10 21-9Q7-6 1 5L-2 5Q-6-2-19-7"/>').join('')}</g>
+<g fill="#254c47">${[
+    [842, 107, 1.4],
+    [916, 77, 0.95],
+    [886, 134, 0.65],
+    [1128, 136, 0.9],
+    [1149, 119, 0.58],
+  ]
+    .map(
+      ([x, y, k]) =>
+        '<path transform="translate(' +
+        x +
+        ' ' +
+        y +
+        ') scale(' +
+        k +
+        ')" d="M-19-7Q-3-4 0 1Q7-10 21-9Q7-6 1 5L-2 5Q-6-2-19-7"/>',
+    )
+    .join('')}</g>
 <path fill="url(#fog)" d="M0 0h1440v430H0z"/>
 </svg>`
 }
-const svg=coast()
-const image=new Resvg(svg,{fitTo:{mode:'width',value:2160}}).render()
-const pixels=image.pixels
+const svg = coast()
+const image = new Resvg(svg, { fitTo: { mode: 'width', value: 2160 } }).render()
+const pixels = image.pixels
 // Print grain is generated once, not animated on the user's phone.
-import {createCanvas,ImageData} from '@napi-rs/canvas'
-for(let i=0;i<pixels.length;i+=4){
- const h=(r()+r()-1)*17
- for(let c=0;c<3;c++)pixels[i+c]=Math.min(255,Math.max(0,pixels[i+c]+h))
+import { createCanvas, ImageData } from '@napi-rs/canvas'
+for (let i = 0; i < pixels.length; i += 4) {
+  const h = (r() + r() - 1) * 17
+  for (let c = 0; c < 3; c++) pixels[i + c] = Math.min(255, Math.max(0, pixels[i + c] + h))
 }
-const canvas=createCanvas(image.width,image.height)
-const context=canvas.getContext('2d')
-context.putImageData(new ImageData(new Uint8ClampedArray(pixels),image.width,image.height),0,0)
-writeFileSync('public/art/shore.webp',canvas.toBuffer('image/webp',90))
+const canvas = createCanvas(image.width, image.height)
+const context = canvas.getContext('2d')
+context.putImageData(new ImageData(new Uint8ClampedArray(pixels), image.width, image.height), 0, 0)
+writeFileSync('public/art/shore.webp', canvas.toBuffer('image/webp', 90))

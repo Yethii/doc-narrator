@@ -9,3 +9,6 @@ public/models/*
 .private/
 *.log
 public/pdf/
+.release/
+.candidate/
+.initial-build/

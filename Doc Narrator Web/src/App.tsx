@@ -1,194 +1,487 @@
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react'
-import {BookOpen,LibraryBig,Heart,Bookmark,Headphones,HardDriveDownload,Settings2,Menu as MenuIcon,CheckCircle2,X,Pause,Play,CloudOff,AudioLines,LoaderCircle} from 'lucide-react'
-import {Brand,Busy,IconButton,Cover} from './components/Common'
-import {Library,type Section} from './components/Library'
-import {Importer,type Imported} from './components/Importer'
-import {Reader,SpeedDialog,type ReaderAction} from './components/Reader'
-import {AudioOptions,Models,Settings,type Installed,type Prep} from './components/Offline'
-import {Menu,MarkDialog,TimerDialog} from './components/Tools'
-import {Ask} from './components/Ask'
-import {db,addTrack,dropDoc,saveDoc,keyFor,message,type Pack,type RecordInfo} from './data/store'
-import {seed} from './data/samples'
-import {player} from './audio/player'
-import {Synth} from './audio/voice'
-type Modal=ReaderAction|'add'|'models'|''
-const links=[['Library',LibraryBig],['Favorites',Heart],['Bookmarks',Bookmark],['Saved audio',Headphones]] as const
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  LibraryBig,
+  Heart,
+  Bookmark,
+  Headphones,
+  HardDriveDownload,
+  Settings2,
+  Menu as MenuIcon,
+  CheckCircle2,
+  X,
+  Pause,
+  Play,
+  CloudOff,
+} from 'lucide-react'
+import { Brand, Busy, IconButton, Cover } from './components/Common'
+import { Library, type Section } from './components/Library'
+import { Importer, type Imported } from './components/Importer'
+import { Reader, SpeedDialog, type ReaderAction } from './components/Reader'
+import { AudioOptions, Models, Settings, type Installed, type Prep } from './components/Offline'
+import { Menu, MarkDialog, TimerDialog } from './components/Tools'
+import { Ask } from './components/Ask'
+import {
+  db,
+  addTrack,
+  dropDoc,
+  saveDoc,
+  keyFor,
+  message,
+  type Pack,
+  type RecordInfo,
+} from './data/store'
+import { makeDoc, parseText } from './data/parse'
+import { seed } from './data/samples'
+import { player } from './audio/player'
+import { Synth } from './audio/voice'
+type Modal = ReaderAction | 'add' | 'models' | ''
+const links = [
+  ['Library', LibraryBig],
+  ['Favorites', Heart],
+  ['Bookmarks', Bookmark],
+  ['Saved audio', Headphones],
+] as const
 
-export default function App(){
- const [docs,setDocs]=useState<RecordInfo[]>([])
- const latest=useRef<RecordInfo[]>([])
- const [loaded,setLoaded]=useState(false),[fatal,setFatal]=useState('')
- const [offline,setOffline]=useState('Saving app offline…')
- const [section,setSection]=useState<Section>('Library')
- const [reader,setReader]=useState('')
- const [panel,setPanel]=useState(false)
- const [modal,setModal]=useState<Modal>('')
- const [target,setTarget]=useState(''),[markIndex,setMarkIndex]=useState(0)
- const [packs,setPacks]=useState<Installed>({voice:false,assistant:false})
- const [theme,setTheme]=useState(localStorage.getItem('theme')||'Light')
- const [font,setFont]=useState(Number(localStorage.getItem('size'))||21)
- const [notification,notify]=useState('')
- const [prep,setPrep]=useState<Prep>()
- const [until,setUntil]=useState(0)
- const now=useSyncExternalStore(player.listen,player.get)
- const doc=docs.find(d=>d.id===reader)
- const subject=docs.find(d=>d.id===target)
- const playing=docs.find(d=>d.id===now.id)
- function publish(all:RecordInfo[]){latest.current=all;setDocs(all)}
- function patch(id:string,changes:Partial<RecordInfo>,persist=true){
-  const before=latest.current.find(d=>d.id===id)
-  if(!before)return
-  const after={...before,...changes}
-  publish(latest.current.map(d=>d.id===id?after:d))
-  if(persist)void saveDoc(after).catch(e=>notify('Could not save changes. '+message(e)))
- }
- function open(d:RecordInfo,play=false,index?:number){
-   if(d.id!==reader)history.pushState({reader:d.id},'','#read/'+d.id)
-   setReader(d.id);setModal('');setPanel(false)
-   const next=latest.current.find(x=>x.id===d.id)||d
-   patch(d.id,{last:Date.now()})
-   void player.select(next,play).then(()=>{if(index!==undefined&&player.get().id===d.id)player.jump(index,play)})
- }
- function back(){
-   if(history.state?.reader&&history.length>1)history.back()
-   else{history.replaceState({},'','/');setReader('')}
-   setSection('Library')
- }
- function show(name:Modal,d=doc){
-   if(d)setTarget(d.id)
-   if(name==='mark')setMarkIndex(now.index)
-   setPanel(false);setModal(name)
- }
- const close=()=>setModal('')
- useEffect(()=>{
-    player.problem=(s,models)=>{notify(s);if(models)setModal('models')}
-    player.save=(id,update)=>patch(id,{...update,last:Date.now()})
-    const route=()=>{
-      const target=latest.current.find(x=>location.hash==='#read/'+x.id)
-      setReader(target?.id||'')
-      if(target)void player.select(target)
-      setModal('');setPanel(false)
+export default function App() {
+  const [docs, setDocs] = useState<RecordInfo[]>([])
+  const latest = useRef<RecordInfo[]>([])
+  const [loaded, setLoaded] = useState(false),
+    [fatal, setFatal] = useState('')
+  const [offline, setOffline] = useState('Saving app offline…')
+  const [section, setSection] = useState<Section>('Library')
+  const [reader, setReader] = useState('')
+  const [panel, setPanel] = useState(false)
+  const [modal, setModal] = useState<Modal>('')
+  const [target, setTarget] = useState(''),
+    [markIndex, setMarkIndex] = useState(0)
+  const [packs, setPacks] = useState<Installed>({ voice: false, assistant: false })
+  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'Light')
+  const [font, setFont] = useState(Number(localStorage.getItem('size')) || 21)
+  const [notification, notify] = useState('')
+  const [prep, setPrep] = useState<Prep>()
+  const [until, setUntil] = useState(0)
+  const now = useSyncExternalStore(player.listen, player.get)
+  const doc = docs.find((d) => d.id === reader)
+  const subject = docs.find((d) => d.id === target)
+  const playing = docs.find((d) => d.id === now.id)
+  function publish(all: RecordInfo[]) {
+    latest.current = all
+    setDocs(all)
+  }
+  function patch(id: string, changes: Partial<RecordInfo>, persist = true) {
+    const before = latest.current.find((d) => d.id === id)
+    if (!before) return
+    const after = { ...before, ...changes }
+    publish(latest.current.map((d) => (d.id === id ? after : d)))
+    if (persist)
+      return saveDoc(after)
+        .then(() => true)
+        .catch((e) => {
+          notify('Could not save changes. ' + message(e))
+          return false
+        })
+  }
+  function open(d: RecordInfo, play = false, index?: number) {
+    if (d.id !== reader) history.pushState({ reader: d.id }, '', '#read/' + d.id)
+    setReader(d.id)
+    setModal('')
+    setPanel(false)
+    const next = latest.current.find((x) => x.id === d.id) || d
+    patch(d.id, { last: Date.now() })
+    void player.select(next, play).then(() => {
+      if (index !== undefined && player.get().id === d.id) player.jump(index, play)
+    })
+  }
+  function back() {
+    if (history.state?.reader && history.length > 1) history.back()
+    else {
+      history.replaceState({}, '', '/')
+      setReader('')
     }
-    async function init(){
+    setSection('Library')
+  }
+  function show(name: Modal, d = doc) {
+    if (d) setTarget(d.id)
+    if (name === 'mark') {
+      player.pause()
+      setMarkIndex(now.index)
+    }
+    setPanel(false)
+    setModal(name)
+  }
+  const close = () => setModal('')
+  useEffect(() => {
+    player.problem = (s, models) => {
+      notify(s)
+      if (models) setModal('models')
+    }
+    player.save = (id, update) => patch(id, { ...update, last: Date.now() })
+    const route = () => {
+      const target = latest.current.find((x) => location.hash === '#read/' + x.id)
+      setReader(target?.id || '')
+      if (target) void player.select(target)
+      setModal('')
+      setPanel(false)
+    }
+    async function init() {
       await seed()
-      const database=await db
-      const keys=await database.getAllKeys('packs')
-      const voice=keys.includes(keyFor('voice'))
-      if(!voice&&player.voice!=='system')player.setVoice('system')
-      setPacks({voice,assistant:keys.includes(keyFor('assistant'))})
+      const database = await db
+      const keys = await database.getAllKeys('packs')
+      const voice = keys.includes(keyFor('voice'))
+      if (!voice && player.voice !== 'system') player.setVoice('system')
+      setPacks({ voice, assistant: keys.includes(keyFor('assistant')) })
       publish(await database.getAll('docs'))
       route()
       setLoaded(true)
     }
-    init().catch(e=>setFatal(message(e)))
-    window.addEventListener('popstate',route)
-    if(import.meta.env.PROD&&'serviceWorker' in navigator){
-      navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(async reg=>{
-        const fail=()=>{if(!reg.active&&reg.installing?.state==='redundant')setOffline('Offline setup failed')}
-        reg.installing?.addEventListener('statechange',fail)
-        await navigator.serviceWorker.ready
-        setOffline('Offline ready')
-      }).catch(()=>setOffline('Offline setup failed'))
-    }else setOffline(import.meta.env.DEV?'Development build':'HTTPS required for offline use')
-    return ()=>window.removeEventListener('popstate',route)
- },[])
- useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('theme',theme)},[theme])
- useEffect(()=>{localStorage.setItem('size',String(font))},[font])
- useEffect(()=>{if(!notification)return;const t=setTimeout(()=>notify(''),6000);return ()=>clearTimeout(t)},[notification])
- useEffect(()=>{
-   if(!until)return
-   const stop=()=>{if(Date.now()>=until){player.pause();setUntil(0);notify('Sleep timer ended.')}}
-   const id=window.setTimeout(stop,Math.max(0,until-Date.now()))
-   document.addEventListener('visibilitychange',stop)
-   return ()=>{clearTimeout(id);document.removeEventListener('visibilitychange',stop)}
- },[until])
- useEffect(()=>{
-  const shortcuts=(e:KeyboardEvent)=>{
-    if(modal||panel||!reader||e.ctrlKey||e.altKey||e.metaKey|| (e.target as Element)?.closest('input,textarea,button,select,[role="button"]'))return
-    if(e.code==='Space'){e.preventDefault();player.toggle()}
-    if(e.key==='ArrowRight')player.skip(1)
-    if(e.key==='ArrowLeft')player.skip(-1)
+    init().catch((e) => setFatal(message(e)))
+    window.addEventListener('popstate', route)
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js', { updateViaCache: 'none' })
+        .then(async (reg) => {
+          const installing = reg.installing
+          const fail = () => {
+            if (!reg.active && installing?.state === 'redundant') setOffline('Offline setup failed')
+          }
+          reg.installing?.addEventListener('statechange', fail)
+          await navigator.serviceWorker.ready
+          setOffline('Offline ready')
+        })
+        .catch(() => setOffline('Offline setup failed'))
+    } else setOffline(import.meta.env.DEV ? 'Development build' : 'HTTPS required for offline use')
+    return () => window.removeEventListener('popstate', route)
+  }, [])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('theme', theme)
+  }, [theme])
+  useEffect(() => {
+    localStorage.setItem('size', String(font))
+  }, [font])
+  useEffect(() => {
+    if (!notification) return
+    const t = setTimeout(() => notify(''), 6000)
+    return () => clearTimeout(t)
+  }, [notification])
+  useEffect(() => {
+    if (!until) return
+    const stop = () => {
+      if (Date.now() >= until) {
+        player.pause()
+        setUntil(0)
+        notify('Sleep timer ended.')
+      }
+    }
+    const id = window.setTimeout(stop, Math.max(0, until - Date.now()))
+    document.addEventListener('visibilitychange', stop)
+    return () => {
+      clearTimeout(id)
+      document.removeEventListener('visibilitychange', stop)
+    }
+  }, [until])
+  useEffect(() => {
+    const shortcuts = (e: KeyboardEvent) => {
+      if (
+        modal ||
+        panel ||
+        !reader ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        (e.target as Element)?.closest('input,textarea,button,select,[role="button"]')
+      )
+        return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        player.toggle()
+      }
+      if (e.key === 'ArrowRight') player.skip(1)
+      if (e.key === 'ArrowLeft') player.skip(-1)
+    }
+    document.addEventListener('keydown', shortcuts)
+    return () => document.removeEventListener('keydown', shortcuts)
+  }, [reader, modal, panel])
+  async function add(items: Imported[]) {
+    for (const { doc, source } of items) await saveDoc(doc, source)
+    publish([...items.map((i) => i.doc), ...latest.current])
+    setSection('Library')
+    close()
+    if (items.length === 1) open(items[0].doc)
+    else notify(items.length + ' documents added.')
   }
-  document.addEventListener('keydown',shortcuts)
-  return ()=>document.removeEventListener('keydown',shortcuts)
- },[reader,modal,panel])
- async function add(items:Imported[]){
-   for(const {doc,source} of items)await saveDoc(doc,source)
-   publish([...items.map(i=>i.doc),...latest.current]);setSection('Library')
-   close()
-   if(items.length===1)open(items[0].doc)
-   else notify(items.length+' documents added.')
- }
- async function remove(d:RecordInfo){
-   if(prep?.id===d.id)prep.cancel()
-   if(player.get().id===d.id)player.close()
-   await dropDoc(d.id)
-   publish(latest.current.filter(item=>item.id!==d.id));close()
-   if(reader===d.id)back()
- }
- function packChanged(p:Pack,value:boolean){
-   setPacks(prev=>({...prev,[p]:value}))
-   if(p==='voice'){if(!value)prep?.cancel();player.setVoice(value?'af_heart':'system')}
- }
- async function prepare(d:RecordInfo,voice:string){
-   if(prep)return
-   close()
-   player.pause()
-   const engine=new Synth()
-   let canceled=false
-   const cancel=()=>{canceled=true;engine.close()}
-   setPrep({id:d.id,done:0,cancel})
-   let lock:WakeLockSentinel|undefined
-   try{
-     lock=await navigator.wakeLock?.request('screen').catch(()=>undefined)
-     if(canceled)return
-     const track=await engine.speak(voice,d.parts.map(p=>p.text),done=>setPrep({id:d.id,done,cancel}))
-     const changes=await addTrack(d.id,track)
-     patch(d.id,changes,false)
-     if(player.get().id===d.id)await player.select(latest.current.find(x=>x.id===d.id)!,false,true)
-     notify('Audio saved. Press Play to listen.')
-   }catch(e){if(!canceled)notify('Could not prepare audio. '+message(e))}
-   finally{engine.close();void lock?.release();setPrep(undefined)}
- }
- async function deleteTrack(d:RecordInfo){
-   close();player.pause()
-   const changes=await addTrack(d.id,null)
-   patch(d.id,changes,false)
-   if(player.get().id===d.id)void player.select(latest.current.find(x=>x.id===d.id)!,false,true)
- }
- if(fatal)return <main className="empty"><h2>Could not open your library</h2><p>{fatal}</p><button className="primary" onClick={()=>location.reload()}>Try again</button></main>
- if(!loaded)return <main className="splash"><Brand/><Busy/></main>
- return <div className={'app '+(doc?'reading':'')+(panel?' nav-open':'')}>
-  {!doc&&<>
-    <div className="mobile-bar line"><IconButton label="Open menu" onClick={()=>setPanel(true)}><MenuIcon/></IconButton><Brand/><IconButton label="Settings" onClick={()=>show('settings')}><Settings2/></IconButton></div>
-    {panel&&<button className="shade" aria-label="Close menu" onClick={()=>setPanel(false)}/>}
-    <aside>
-      <button className="logo" onClick={()=>{setSection('Library');setPanel(false)}}><Brand/></button>
-      <nav>{links.map(([name,Icon])=><button className={section===name?'active':''} key={name} onClick={()=>{setSection(name);setPanel(false)}}><Icon/>{name}</button>)}</nav>
-      <div className="side-tail">
-        <button onClick={()=>show('models')}><HardDriveDownload/>Offline models</button>
-        <button onClick={()=>show('settings')}><Settings2/>Settings</button>
-        <div className="connection">{offline==='Offline ready'?<CheckCircle2/>:offline.startsWith('Saving')?<Busy/>:<CloudOff/>}{offline}</div>
-      </div>
-    </aside>
-    <main className="home">
-     <Library key={section} docs={docs} section={section} now={now} open={open} toggle={()=>player.toggle()} add={()=>show('add')} menu={d=>show('menu',d)} favorite={d=>patch(d.id,{favorite:!d.favorite})}/>
-     {playing&&<div className="mini controls"><button onClick={()=>open(playing)}><Cover doc={playing}/><strong>{playing.title}</strong></button><IconButton label={now.status==='paused'?'Resume playback':'Pause playback'} onClick={()=>player.toggle()}>{now.status==='paused'?<Play/>:now.status==='loading'?<Busy/>:<Pause/>}</IconButton><IconButton label="Close player" onClick={()=>{player.pause();player.close()}}><X/></IconButton></div>}
-    </main>
-  </>}
-  {doc&&<Reader key={doc.id} doc={doc} now={now} back={back} font={font} action={a=>show(a)}/>}
-  {prep&&<div className="prep controls"><Busy/><div className="grow"><b>Preparing audio · {Math.floor(prep.done*100)}%</b><small>Keep the app open</small><progress value={prep.done} max={1}/></div><IconButton label="Cancel preparation" onClick={prep.cancel}><X/></IconButton></div>}
-  {modal==='add'&&<Importer close={close} done={add}/>}
-  {modal==='models'&&<Models close={close} installed={packs} offline={offline} changed={packChanged}/>}
-  {modal==='settings'&&<Settings close={close} font={font} resize={setFont} theme={theme} setTheme={setTheme} offline={offline} models={()=>show('models')}/>}
-  {modal==='timer'&&<TimerDialog close={close} until={until} start={n=>setUntil(n?Date.now()+n*60000:0)}/>}
-  {modal==='speed'&&<SpeedDialog close={close}/>}
-  {subject&&<>
-    {modal==='menu'&&<Menu doc={subject} close={close} open={()=>open(subject)} patch={p=>patch(subject.id,p)} remove={()=>remove(subject)} audio={()=>show('audio',subject)}/>}
-    {modal==='mark'&&<MarkDialog doc={subject} close={close} index={markIndex} patch={p=>patch(subject.id,p)}/>}
-    {modal==='audio'&&<AudioOptions doc={subject} close={close} prep={prep} installed={packs.voice} models={()=>show('models')} prepare={voice=>prepare(subject,voice)} remove={()=>deleteTrack(subject)}/>}
-    {modal==='ask'&&<Ask doc={subject} close={close}/>}
-  </>}
-  {notification&&<button className="toast" role="status" onClick={()=>notify('')}>{notification}<X/></button>}
- </div>
+  async function remove(d: RecordInfo) {
+    if (prep?.id === d.id) prep.cancel()
+    if (player.get().id === d.id) player.close()
+    await dropDoc(d.id)
+    publish(latest.current.filter((item) => item.id !== d.id))
+    close()
+    if (reader === d.id) back()
+  }
+  function packChanged(p: Pack, value: boolean) {
+    setPacks((prev) => ({ ...prev, [p]: value }))
+    if (p === 'voice') {
+      if (!value) prep?.cancel()
+      player.setVoice(value ? 'af_heart' : 'system')
+    }
+  }
+  async function prepare(d: RecordInfo, voice: string) {
+    if (prep) return
+    close()
+    player.pause()
+    player.releaseVoice()
+    const engine = new Synth()
+    let canceled = false
+    const cancel = () => {
+      canceled = true
+      engine.close()
+    }
+    setPrep({ id: d.id, done: 0, cancel })
+    let lock: WakeLockSentinel | undefined
+    try {
+      lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
+      if (canceled) return
+      const track = await engine.speak(
+        voice,
+        d.parts.map((p) => p.text),
+        (done) => setPrep({ id: d.id, done, cancel }),
+      )
+      const changes = await addTrack(d.id, track)
+      patch(d.id, changes, false)
+      if (player.get().id === d.id)
+        await player.select(
+          latest.current.find((x) => x.id === d.id)!,
+          false,
+          true,
+        )
+      notify('Audio saved. Press Play to listen.')
+    } catch (e) {
+      if (!canceled) notify('Could not prepare audio. ' + message(e))
+    } finally {
+      engine.close()
+      void lock?.release()
+      setPrep(undefined)
+    }
+  }
+  async function deleteTrack(d: RecordInfo) {
+    close()
+    player.pause()
+    const changes = await addTrack(d.id, null)
+    patch(d.id, changes, false)
+    if (player.get().id === d.id)
+      void player.select(
+        latest.current.find((x) => x.id === d.id)!,
+        false,
+        true,
+      )
+  }
+  if (fatal)
+    return (
+      <main className="empty">
+        <h2>Could not open your library</h2>
+        <p>{fatal}</p>
+        <button className="primary" onClick={() => location.reload()}>
+          Try again
+        </button>
+      </main>
+    )
+  if (!loaded)
+    return (
+      <main className="splash">
+        <Brand />
+        <Busy />
+      </main>
+    )
+  return (
+    <div className={'app ' + (doc ? 'reading' : '') + (panel ? ' nav-open' : '')}>
+      {!doc && (
+        <>
+          <div className="mobile-bar line">
+            <IconButton label="Open menu" onClick={() => setPanel(true)}>
+              <MenuIcon />
+            </IconButton>
+            <Brand />
+            <IconButton label="Settings" onClick={() => show('settings')}>
+              <Settings2 />
+            </IconButton>
+          </div>
+          {panel && <button className="shade" aria-label="Close menu" onClick={() => setPanel(false)} />}
+          <aside>
+            <button
+              className="logo"
+              onClick={() => {
+                setSection('Library')
+                setPanel(false)
+              }}
+            >
+              <Brand />
+            </button>
+            <nav>
+              {links.map(([name, Icon]) => (
+                <button
+                  className={section === name ? 'active' : ''}
+                  key={name}
+                  onClick={() => {
+                    setSection(name)
+                    setPanel(false)
+                  }}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
+            </nav>
+            <div className="side-tail">
+              <button onClick={() => show('models')}>
+                <HardDriveDownload />
+                Offline models
+              </button>
+              <button onClick={() => show('settings')}>
+                <Settings2 />
+                Settings
+              </button>
+              <div className="connection">
+                {offline === 'Offline ready' ? (
+                  <CheckCircle2 />
+                ) : offline.startsWith('Saving') ? (
+                  <Busy />
+                ) : (
+                  <CloudOff />
+                )}
+                {offline}
+              </div>
+            </div>
+          </aside>
+          <main className="home">
+            <Library
+              key={section}
+              docs={docs}
+              section={section}
+              now={now}
+              open={open}
+              toggle={() => player.toggle()}
+              add={() => show('add')}
+              menu={(d) => show('menu', d)}
+              favorite={(d) => patch(d.id, { favorite: !d.favorite })}
+            />
+            {playing && (
+              <div className="mini controls">
+                <button onClick={() => open(playing)}>
+                  <Cover doc={playing} />
+                  <strong>{playing.title}</strong>
+                </button>
+                <IconButton
+                  label={now.status === 'paused' ? 'Resume playback' : 'Pause playback'}
+                  onClick={() => player.toggle()}
+                >
+                  {now.status === 'paused' ? <Play /> : now.status === 'loading' ? <Busy /> : <Pause />}
+                </IconButton>
+                <IconButton
+                  label="Close player"
+                  onClick={() => {
+                    player.pause()
+                    player.close()
+                  }}
+                >
+                  <X />
+                </IconButton>
+              </div>
+            )}
+          </main>
+        </>
+      )}
+      {doc && (
+        <Reader key={doc.id} doc={doc} now={now} back={back} font={font} action={(a) => show(a)} />
+      )}
+      {prep && (
+        <div className="prep controls">
+          <Busy />
+          <div className="grow">
+            <b>Preparing audio · {Math.floor(prep.done * 100)}%</b>
+            <small>Keep the app open</small>
+            <progress value={prep.done} max={1} />
+          </div>
+          <IconButton label="Cancel preparation" onClick={prep.cancel}>
+            <X />
+          </IconButton>
+        </div>
+      )}
+      {modal === 'add' && <Importer close={close} done={add} />}
+      {modal === 'models' && (
+        <Models close={close} installed={packs} offline={offline} changed={packChanged} />
+      )}
+      {modal === 'settings' && (
+        <Settings
+          close={close}
+          font={font}
+          resize={setFont}
+          theme={theme}
+          setTheme={setTheme}
+          offline={offline}
+          models={() => show('models')}
+        />
+      )}
+      {modal === 'timer' && (
+        <TimerDialog
+          close={close}
+          until={until}
+          start={(n) => setUntil(n ? Date.now() + n * 60000 : 0)}
+        />
+      )}
+      {modal === 'speed' && <SpeedDialog close={close} />}
+      {subject && (
+        <>
+          {modal === 'menu' && (
+            <Menu
+              doc={subject}
+              close={close}
+              open={() => open(subject)}
+              patch={(p) => patch(subject.id, p)}
+              remove={() => remove(subject)}
+              audio={() => show('audio', subject)}
+            />
+          )}
+          {modal === 'mark' && (
+            <MarkDialog
+              doc={subject}
+              close={close}
+              index={markIndex}
+              patch={(p) => patch(subject.id, p)}
+            />
+          )}
+          {modal === 'audio' && (
+            <AudioOptions
+              doc={subject}
+              close={close}
+              prep={prep}
+              installed={packs.voice}
+              models={() => show('models')}
+              prepare={(voice) => prepare(subject, voice)}
+              remove={() => deleteTrack(subject)}
+            />
+          )}
+          {modal === 'ask' && (
+            <Ask
+              doc={subject}
+              close={close}
+              installed={packs.assistant}
+              models={() => show('models')}
+              save={(chat) => patch(subject.id, { chat })}
+              read={(t) =>
+                add([
+                  { doc: makeDoc(t.question + ' · ' + subject.title, 'Text', parseText(t.answer)) },
+                ]).catch((e) => notify(message(e)))
+              }
+            />
+          )}
+        </>
+      )}
+      {notification && (
+        <button className="toast" role="status" onClick={() => notify('')}>
+          {notification}
+          <X />
+        </button>
+      )}
+    </div>
+  )
 }
