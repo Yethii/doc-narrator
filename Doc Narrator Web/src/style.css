@@ -1914,3 +1914,57 @@ progress::-webkit-progress-value {
   margin: 6px 0;
   font-size: 13px;
 }
+
+.share-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: -12px 0 20px;
+}
+.share-tools svg {
+  width: 17px;
+  height: 17px;
+}
+.file-info,
+.share-guide ol {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.file-info:not(:empty) {
+  margin-bottom: 12px;
+}
+.share-guide ol {
+  padding-left: 22px;
+  margin-top: 10px;
+}
+.share-guide li + li {
+  margin-top: 6px;
+}
+.share-guide summary {
+  color: var(--accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 680px) {
+  .share-tools {
+    justify-content: space-between;
+    gap: 4px;
+    margin: -4px 0 15px;
+  }
+  .share-tools button {
+    padding: 0 6px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .share-tools .soft-btn {
+    padding: 0 12px;
+  }
+  .doc-info .meta {
+    flex-wrap: wrap;
+    line-height: 17px;
+    max-height: 17px;
+  }
+}

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { FileUp, ClipboardPenLine, Link, ShieldCheck, UploadCloud } from 'lucide-react'
 import { Dialog, Busy } from './Common'
-import { importFile, importURL, makeDoc, parseText } from '../data/parse'
-import { message, type RecordInfo } from '../data/store'
-export type Imported = { doc: RecordInfo; source?: Blob }
+import { filesToItems } from '../data/share'
+import { importURL, makeDoc, parseText } from '../data/parse'
+import { message, type Imported } from '../data/store'
 export function Importer({
   close,
   done,
@@ -26,12 +26,7 @@ export function Importer({
     try {
       if (tab === 'File') {
         if (!files?.length) return
-        const items: Imported[] = []
-        for (const file of files) {
-          setStatus('Opening ' + file.name)
-          items.push(await importFile(file, setStatus))
-        }
-        await done(items)
+        await done(await filesToItems(files, setStatus))
       } else if (tab === 'Paste text')
         await done([
           {
@@ -84,7 +79,6 @@ export function Importer({
             ref={field}
             aria-label="Select files"
             multiple
-            accept=".pdf,.txt,.md,.markdown,.html,.htm"
             onChange={(e) => submit(e.target.files!)}
           />
           <button
@@ -104,7 +98,7 @@ export function Importer({
           >
             <UploadCloud />
             <strong>Choose files or drop them here</strong>
-            <span>PDF, text, Markdown or saved HTML</span>
+            <span>Read PDFs, text, Markdown and HTML. Keep a copy of any other file.</span>
           </button>
         </>
       ) : (

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { Brand, Busy, IconButton, Cover } from './components/Common'
 import { Library, type Section } from './components/Library'
-import { Importer, type Imported } from './components/Importer'
+import { Importer } from './components/Importer'
 import { Reader, SpeedDialog, type ReaderAction } from './components/Reader'
 import { AudioOptions, Models, Settings, type Installed, type Prep } from './components/Offline'
 import { Menu, MarkDialog, TimerDialog } from './components/Tools'
@@ -25,12 +25,16 @@ import {
   addTrack,
   dropDoc,
   saveDoc,
+  saveImports,
+  libraryDocs,
+  type Imported,
   keyFor,
   message,
   type Pack,
   type RecordInfo,
 } from './data/store'
 import { makeDoc, parseText } from './data/parse'
+import { receiveShare } from './data/share'
 import { seed } from './data/samples'
 import { player } from './audio/player'
 import { Synth } from './audio/voice'
@@ -82,6 +86,7 @@ export default function App() {
         })
   }
   function open(d: RecordInfo, play = false, index?: number) {
+    if (d.kind === 'File') return show('menu', d)
     if (d.id !== reader) history.pushState({ reader: d.id }, '', '#read/' + d.id)
     setReader(d.id)
     setModal('')
@@ -117,7 +122,7 @@ export default function App() {
     }
     player.save = (id, update) => patch(id, { ...update, last: Date.now() })
     const route = () => {
-      const target = latest.current.find((x) => location.hash === '#read/' + x.id)
+      const target = latest.current.find((x) => x.kind !== 'File' && location.hash === '#read/' + x.id)
       setReader(target?.id || '')
       if (target) void player.select(target)
       setModal('')
@@ -130,8 +135,17 @@ export default function App() {
       const voice = keys.includes(keyFor('voice'))
       if (!voice && player.voice !== 'system') player.setVoice('system')
       setPacks({ voice, assistant: keys.includes(keyFor('assistant')) })
-      publish(await database.getAll('docs'))
+      publish(await libraryDocs())
       route()
+      const token = new URLSearchParams(location.search).get('share')
+      if (token !== null) {
+        history.replaceState({}, '', '/')
+        try {
+          await add(await receiveShare(token))
+        } catch (e) {
+          notify('Could not save this share. ' + message(e))
+        }
+      }
       setLoaded(true)
     }
     init().catch((e) => setFatal(message(e)))
@@ -203,17 +217,22 @@ export default function App() {
     return () => document.removeEventListener('keydown', shortcuts)
   }, [reader, modal, panel])
   async function add(items: Imported[]) {
-    for (const { doc, source } of items) await saveDoc(doc, source)
+    await saveImports(items)
     publish([...items.map((i) => i.doc), ...latest.current])
     setSection('Library')
     close()
     if (items.length === 1) open(items[0].doc)
-    else notify(items.length + ' documents added.')
+    else notify(items.length + ' items saved on this device.')
   }
   async function remove(d: RecordInfo) {
     if (prep?.id === d.id) prep.cancel()
     if (player.get().id === d.id) player.close()
-    await dropDoc(d.id)
+    try {
+      await dropDoc(d.id)
+    } catch (e) {
+      notify('Could not delete this copy. ' + message(e))
+      return
+    }
     publish(latest.current.filter((item) => item.id !== d.id))
     close()
     if (reader === d.id) back()
@@ -356,6 +375,7 @@ export default function App() {
             <Library
               key={section}
               docs={docs}
+              receive={add}
               section={section}
               now={now}
               open={open}

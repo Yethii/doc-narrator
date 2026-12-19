@@ -22,6 +22,6 @@ writeFileSync(
   dir + '/sw.js',
   source
     .replace('__VERSION__', version)
-    .replace('__ASSETS__', JSON.stringify(assets.map((a) => '/' + a))),
+    .replace('__ASSETS__', JSON.stringify(assets.map((a) => '/' + encodeURI(a)))),
 )
 console.log('Offline version', version, assets.length, 'files, excluding optional model weights.')

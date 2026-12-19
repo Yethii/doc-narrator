@@ -4,7 +4,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import packs from '../packs.json'
 
 export type Pack = keyof typeof packs
-export type Kind = 'PDF' | 'Text' | 'Markdown' | 'Article'
+export type Kind = 'PDF' | 'Text' | 'Markdown' | 'Article' | 'File'
 export type Segment = {
   text: string
   block: number
@@ -25,6 +25,9 @@ export type RecordInfo = {
   id: string
   title: string
   kind: Kind
+  sourceBytes?: number
+  sourceName?: string
+  audioBytes?: number
   created: number
   last: number
   art: number
@@ -148,15 +151,60 @@ export async function install(pack: Pack, progress: (p: number) => void, signal:
     throw e
   }
 }
-export async function saveDoc(doc: RecordInfo, source?: Blob) {
-  const idb = await db
-  const raw = source && { data: await source.arrayBuffer(), type: source.type }
-  const tx = idb.transaction(['docs', 'originals'], 'readwrite')
-  const writes = [
-    tx.objectStore('docs').put(doc, doc.id),
-    raw && tx.objectStore('originals').put(raw, doc.id),
-    tx.done,
-  ]
+export function fileSize(bytes: number) {
+  if (bytes < 1000) return bytes + ' B'
+  const power = Math.min(4, Math.floor(Math.log10(bytes) / 3))
+  return Number((bytes / 1000 ** power).toFixed(1)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][power]
+}
+
+export async function libraryDocs() {
+  const database = await db
+  const docs = await database.getAll('docs')
+  // Only look up large legacy payloads once, one record at a time.
+  for (const d of docs) {
+    const source = !d.starter && d.sourceBytes === undefined
+    const audio = d.audioVoice && d.audioBytes === undefined
+    if (!source && !audio) continue
+    const tx = database.transaction(['docs', 'originals', 'tracks'], 'readwrite')
+    const current = await tx.objectStore('docs').get(d.id)
+    if (!current) continue
+    if (source) {
+      const raw = await tx.objectStore('originals').get(d.id)
+      if (raw) current.sourceBytes = raw instanceof Blob ? raw.size : raw.data.byteLength
+    }
+    if (audio) current.audioBytes = (await tx.objectStore('tracks').get(d.id))?.data.byteLength ?? 0
+    await tx.objectStore('docs').put(current, d.id)
+    await tx.done
+    Object.assign(d, current)
+  }
+  return docs
+}
+
+export async function saveDoc(doc: RecordInfo) {
+  const tx = (await db).transaction('docs', 'readwrite')
+  const writes = [tx.store.put(doc, doc.id), tx.done]
+  tx.commit?.()
+  await Promise.all(writes)
+}
+
+export type Imported = { doc: RecordInfo; source?: Blob }
+export async function saveImports(items: Imported[]) {
+  const originals = await Promise.all(
+    items.map(async ({ doc, source }) => {
+      if (!source) return
+      doc.sourceBytes = source.size
+      if (source instanceof File) doc.sourceName = source.name
+      return { data: await source.arrayBuffer(), type: source.type }
+    }),
+  )
+  // A quota error must not leave an invisible partial batch in the library.
+  const tx = (await db).transaction(['docs', 'originals'], 'readwrite')
+  const writes: Promise<unknown>[] = [tx.done]
+  items.forEach(({ doc }, index) => {
+    writes.push(tx.objectStore('docs').add(doc, doc.id))
+    const raw = originals[index]
+    if (raw) writes.push(tx.objectStore('originals').add(raw, doc.id))
+  })
   // Signal the commit before navigation can discard a just-saved edit.
   tx.commit?.()
   await Promise.all(writes)
@@ -183,6 +231,7 @@ export function clock(n: number) {
   )
 }
 export function progressOf(d: RecordInfo) {
+  if (!d.parts.length) return 0
   return d.finished ? 100 : Math.min(99, Math.round((100 * d.pos) / d.parts.length))
 }
 export function message(e: unknown) {
@@ -199,7 +248,12 @@ export async function addTrack(id: string, track: Track | null) {
       .objectStore('tracks')
       .put({ starts: track.starts, duration: track.duration, voice: track.voice, data: bytes }, id)
   else await tx.objectStore('tracks').delete(id)
-  const patch = { duration: track?.duration, audioVoice: track?.voice, offset: undefined }
+  const patch = {
+    audioBytes: bytes?.byteLength,
+    duration: track?.duration,
+    audioVoice: track?.voice,
+    offset: undefined,
+  }
   await docs.put({ ...doc, ...patch }, id)
   await tx.done
   return patch

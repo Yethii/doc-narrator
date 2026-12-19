@@ -85,7 +85,7 @@ export function makeDoc(
   parts: Segment[],
   extra: Partial<RecordInfo> = {},
 ): RecordInfo {
-  if (!parts.length)
+  if (!parts.length && kind !== 'File')
     throw Error('No readable text found. Try a text-based PDF or paste the text instead.')
   const now = Date.now()
   return {
@@ -157,6 +157,15 @@ export async function importURL(input: string) {
   return { doc: { ...doc, url: url.href }, source: new Blob([html], { type: 'text/html' }) }
 }
 export async function importFile(file: File, update?: (s: string) => void) {
+  try {
+    return await readFile(file, update)
+  } catch {
+    // Keep the original, including scans, encrypted PDFs and formats without a reader.
+    return { doc: makeDoc(file.name || 'Shared file', 'File', []), source: file }
+  }
+}
+
+async function readFile(file: File, update?: (s: string) => void) {
   const title = file.name.replace(/\.[a-z0-9]+$/i, '')
   if (!file.size) throw Error('This file is empty.')
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {

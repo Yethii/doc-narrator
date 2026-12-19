@@ -19,13 +19,15 @@ import {
   X,
 } from 'lucide-react'
 import { Choice, IconButton, Cover, Busy } from './Common'
-import { progressOf, seconds, clock, type RecordInfo } from '../data/store'
+import { Receive } from './Receive'
+import { fileSize, type Imported, progressOf, seconds, clock, type RecordInfo } from '../data/store'
 import type { PlayerView } from '../audio/player'
 import { voiceName } from '../audio/voice'
 
 export type Section = 'Library' | 'Favorites' | 'Bookmarks' | 'Saved audio'
 export type Open = (doc: RecordInfo, play?: boolean, index?: number) => void
 type Props = {
+  receive: (items: Imported[]) => Promise<void>
   docs: RecordInfo[]
   section: Section
   now: PlayerView
@@ -35,7 +37,7 @@ type Props = {
   menu: (d: RecordInfo) => void
   favorite: (d: RecordInfo) => void
 }
-export function Library({ docs, section, now, open, toggle, add, menu, favorite }: Props) {
+export function Library({ receive, docs, section, now, open, toggle, add, menu, favorite }: Props) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState(localStorage.getItem('sort') || 'recent')
   const [grid, setGrid] = useState(localStorage.getItem('layout') === 'grid')
@@ -48,12 +50,15 @@ export function Library({ docs, section, now, open, toggle, add, menu, favorite 
         (section === 'Saved audio' && d.audioVoice)) &&
       (!q ||
         d.title.toLowerCase().includes(q) ||
+        d.sourceName?.toLowerCase().includes(q) ||
         d.parts.some((p) => p.text.toLowerCase().includes(q)) ||
         d.marks.some((m) => m.note.toLowerCase().includes(q))),
   )
   const featured =
     docs.find((d) => d.id === now.id) ||
-    [...docs].sort((a, b) => (b.last || b.created) - (a.last || a.created))[0]
+    docs
+      .filter((d) => d.kind !== 'File')
+      .sort((a, b) => (b.last || b.created) - (a.last || a.created))[0]
   filtered.sort((a, b) =>
     sort === 'title'
       ? a.title.localeCompare(b.title)
@@ -105,6 +110,7 @@ export function Library({ docs, section, now, open, toggle, add, menu, favorite 
           Add document
         </button>
       </div>
+      {section === 'Library' && <Receive done={receive} choose={add} />}
       {showFeature && (
         <section className="feature">
           <div className="feature-copy">
@@ -258,18 +264,33 @@ export function Library({ docs, section, now, open, toggle, add, menu, favorite 
                     </strong>
                     <span className="meta">
                       {d.kind}
-                      <b />
-                      {d.pageCount
-                        ? d.pageCount + ' page' + (d.pageCount === 1 ? '' : 's')
-                        : ' ' +
-                          d.parts
-                            .map((p) => p.text)
-                            .join(' ')
-                            .split(/\s+/)
-                            .length.toLocaleString() +
-                          ' words'}
-                      <b />
-                      {clock(seconds(d))}
+                      {d.sourceBytes !== undefined && (
+                        <>
+                          <b />
+                          {fileSize(d.sourceBytes)}
+                        </>
+                      )}
+                      {d.kind === 'File' ? (
+                        <>
+                          <b />
+                          Copy only
+                        </>
+                      ) : (
+                        <>
+                          <b />
+                          {d.pageCount
+                            ? d.pageCount + ' page' + (d.pageCount === 1 ? '' : 's')
+                            : ' ' +
+                              d.parts
+                                .map((p) => p.text)
+                                .join(' ')
+                                .split(/\s+/)
+                                .length.toLocaleString() +
+                              ' words'}
+                          <b />
+                          {clock(seconds(d))}
+                        </>
+                      )}
                       {d.audioVoice && (
                         <span title="Audio saved" className="saved-icon">
                           <Headphones />
@@ -278,12 +299,14 @@ export function Library({ docs, section, now, open, toggle, add, menu, favorite 
                     </span>
                   </span>
                 </button>
-                <div className="row-progress">
-                  <div className="meter">
-                    <span style={{ width: pct + '%' }} />
+                {d.kind !== 'File' && (
+                  <div className="row-progress">
+                    <div className="meter">
+                      <span style={{ width: pct + '%' }} />
+                    </div>
+                    {d.finished ? <Check /> : <span>{pct}%</span>}
                   </div>
-                  {d.finished ? <Check /> : <span>{pct}%</span>}
-                </div>
+                )}
                 <div className="row-tools">
                   <IconButton
                     label={(d.favorite ? 'Unfavorite ' : 'Favorite ') + d.title}
@@ -293,13 +316,15 @@ export function Library({ docs, section, now, open, toggle, add, menu, favorite 
                   >
                     <Heart fill={d.favorite ? 'currentColor' : 'none'} />
                   </IconButton>
-                  <IconButton
-                    label={label(d) + ' ' + d.title}
-                    extra="row-play"
-                    onClick={() => action(d)}
-                  >
-                    {icon(d)}
-                  </IconButton>
+                  {d.kind !== 'File' && (
+                    <IconButton
+                      label={label(d) + ' ' + d.title}
+                      extra="row-play"
+                      onClick={() => action(d)}
+                    >
+                      {icon(d)}
+                    </IconButton>
+                  )}
                   <IconButton label={'More options for ' + d.title} onClick={() => menu(d)}>
                     <Ellipsis />
                   </IconButton>

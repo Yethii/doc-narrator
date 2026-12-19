@@ -22,6 +22,7 @@
     "@noble/hashes": "^2.5.1",
     "@wllama/wllama": "^4.1.0",
     "@wllama/wllama-compat": "^4.1.0",
+    "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "lucide-react": "^1.94.0",
     "marked": "^18.4.2",

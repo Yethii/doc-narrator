@@ -19,6 +19,18 @@ The Mac, the phone, Safari and the installed app can have separate storage. Inst
 
 An alternative installation uses the contents of the generated build folder on an HTTPS static host at the site root. Preserve JavaScript, WebAssembly and audio MIME types. The host must allow the large model files. No public hosting is needed.
 
+## Send files from other apps
+
+**Once on iPhone** — Start the updated app while connected to the Mac. If you still see the old library, close all Doc Narrator windows and reopen it. Choose **iPhone setup → Download iPhone shortcut**, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
+
+**Each time** — In Files, Mail or another app, choose **Share → View More** and scroll down to **Send to Doc Narrator** in the [actions list](https://support.apple.com/guide/shortcuts/launch-a-shortcut-from-another-app-apd163eb9f95/ios). [WebKit still tracks support for Web Share Target](https://bugs.webkit.org/show_bug.cgi?id=194593). Allow copying if asked. Notifications are optional. Open Doc Narrator from the Home Screen, select **Paste shared file**, then **Paste** when prompted. Wait for the document or library to appear. Sharing alone puts files on the phone's clipboard. Pasting saves the copy. Use the same Home Screen installation each time.
+
+The shortcut archives the selection, encodes it and replaces the local clipboard. Other apps with paste access can receive that data until you copy something else. Avoid copying anything else between Share and Paste. For large or sensitive files, use **Share → Save to Files → On My iPhone**, then **Add document → Choose files**. The clipboard importer accepts up to 100 files totaling 32 MiB. Device memory and available browser storage also limit imports. Direct selection skips the archive limit. The app accepts arbitrary files, including scans, but only narrates documents with supported readable text. Shared links are not automatically fetched.
+
+**Manage copies** — The library shows the size of each original file. Tap **…** to see its name and any separate saved recording size, **Save a copy** to export, or **Delete document → Confirm deletion** to remove the library copy and its associated data. Sizes exclude indexes, extracted text, cached app files and models. Deletion leaves external originals and clipboard contents alone.
+
+Browsers that support installed web share targets can deliver selections directly through the service worker. The local server rejects POSTs. The optional shortcut is already signed and bundled. Rebuilding the web app does not contact Apple. The generator in `scripts/shortcut.py` creates an unsigned workflow only.
+
 ## On-device audio and AI
 
 - The four sample texts include narration generated with the local Kokoro engine. The **Device voice** option for other documents lists voices the browser identifies as local.

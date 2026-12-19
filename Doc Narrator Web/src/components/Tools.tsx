@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bookmark, Trash2, Download, Heart, Pen, FileAudio, BookOpen, RotateCcw } from 'lucide-react'
 import { Dialog, download, Cover } from './Common'
-import { original, message, type RecordInfo } from '../data/store'
+import { fileSize, original, message, type RecordInfo } from '../data/store'
 import { player } from '../audio/player'
 export function Menu({
   doc,
@@ -34,7 +34,7 @@ export function Menu({
               : '.txt'
       download(
         blob || new Blob([doc.parts.map((p) => p.text).join('\n')], { type: 'text/plain' }),
-        doc.title + ext,
+        doc.sourceName || doc.title + ext,
       )
     } catch (e) {
       setError(message(e))
@@ -46,16 +46,28 @@ export function Menu({
         <Cover doc={doc} />
         <strong>{doc.title}</strong>
       </div>
+      <div className="file-info">
+        {doc.sourceName && doc.sourceName !== doc.title && <strong>{doc.sourceName}</strong>}
+        {doc.sourceBytes !== undefined && <div>Saved copy · {fileSize(doc.sourceBytes)}</div>}
+        {!!doc.audioBytes && <div>Saved audio · {fileSize(doc.audioBytes)}</div>}
+        {doc.kind === 'File' && (
+          <div>Saved on this device. No readable text was found for narration.</div>
+        )}
+      </div>
       {!mode ? (
         <div className="actions">
-          <button onClick={open}>
-            <BookOpen />
-            Open reader
-          </button>
-          <button onClick={audio}>
-            <FileAudio />
-            {doc.audioVoice ? 'Saved audio and voice' : 'Prepare audio'}
-          </button>
+          {doc.kind !== 'File' && (
+            <>
+              <button onClick={open}>
+                <BookOpen />
+                Open reader
+              </button>
+              <button onClick={audio}>
+                <FileAudio />
+                {doc.audioVoice ? 'Saved audio and voice' : 'Prepare audio'}
+              </button>
+            </>
+          )}
           <button
             onClick={() => {
               patch({ favorite: !doc.favorite })
@@ -73,16 +85,18 @@ export function Menu({
             <Download />
             {doc.starter ? 'Export text' : 'Save a copy'}
           </button>
-          <button
-            onClick={() => {
-              if (player.get().id === doc.id) player.jump(0, false)
-              patch({ pos: 0, finished: false, last: 0, offset: 0 })
-              close()
-            }}
-          >
-            <RotateCcw />
-            Reset progress
-          </button>
+          {doc.kind !== 'File' && (
+            <button
+              onClick={() => {
+                if (player.get().id === doc.id) player.jump(0, false)
+                patch({ pos: 0, finished: false, last: 0, offset: 0 })
+                close()
+              }}
+            >
+              <RotateCcw />
+              Reset progress
+            </button>
+          )}
           <button className="danger" onClick={() => setMode('delete')}>
             <Trash2 />
             Delete document
@@ -113,7 +127,10 @@ export function Menu({
         </form>
       ) : (
         <div className="stack">
-          <p>Remove this document, its audio, bookmarks and conversations from this device?</p>
+          <p>
+            Delete this copy from Doc Narrator? Any saved audio, bookmarks and conversations will also be
+            removed. Files outside this app stay untouched.
+          </p>
           <button className="danger fill" onClick={remove}>
             Confirm deletion
           </button>

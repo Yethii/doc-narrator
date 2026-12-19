@@ -20,11 +20,46 @@ self.addEventListener('activate', (event) =>
     })(),
   ),
 )
+// Installed browsers deliver multipart shares as a navigation. Never forward the POST.
+async function acceptShare(request) {
+  try {
+    if (
+      request.headers.get('Sec-Fetch-Site') === 'cross-site' ||
+      !request.headers.get('Content-Type')?.startsWith('multipart/form-data')
+    )
+      throw Error()
+    const cache = await caches.open('doc-share-inbox')
+    const token = crypto.randomUUID()
+    const key = '/incoming/' + token
+    const now = Date.now()
+    for (const old of await cache.keys()) {
+      const saved = await cache.match(old)
+      if (saved && Number(saved.headers.get('X-Saved')) < now - 3600000) await cache.delete(old)
+    }
+    await cache.put(
+      key,
+      new Response(await request.blob(), {
+        headers: {
+          'Content-Type': request.headers.get('Content-Type'),
+          'X-Saved': String(now),
+        },
+      }),
+    )
+    return Response.redirect(location.origin + '/?share=' + token, 303)
+  } catch {
+    return Response.redirect(location.origin + '/?share=error', 303)
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const r = event.request,
     url = new URL(r.url)
+  if (r.method === 'POST' && url.origin === location.origin && url.pathname === '/share') {
+    event.respondWith(acceptShare(r))
+    return
+  }
   if (r.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/models/')) return
-  const path = r.mode === 'navigate' ? '/index.html' : url.pathname
+  const path = r.mode === 'navigate' && !assets.includes(url.pathname) ? '/index.html' : url.pathname
   if (!assets.includes(path)) return
   event.respondWith(
     (async () => {
