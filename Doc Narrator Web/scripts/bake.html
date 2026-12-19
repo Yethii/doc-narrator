@@ -1,0 +1,17 @@
+<!doctype html><title>Generate sample audio</title><script type="module">
+import {seed} from '../src/data/samples.ts'
+import {db,install} from '../src/data/store.ts'
+import {Synth} from '../src/audio/voice.ts'
+window.bake=async()=>{
+  const synth=new Synth()
+  await seed()
+  await install('voice',()=>{},new AbortController().signal)
+  const docs=(await (await db).getAll('docs')).filter(d=>d.starter)
+  for(const d of docs) {
+    const track=await synth.speak('af_heart',d.parts.map(p=>p.text),p=>console.log(d.id, Math.round(p*100)))
+    const bytes=await new Promise(resolve=>{const r=new FileReader(); r.onload=()=>resolve(r.result.split(',')[1]); r.readAsDataURL(track.blob)})
+    await window.saveTrack(d.id,{bytes,starts:track.starts,duration:track.duration,voice:track.voice})
+  }
+  synth.close()
+}
+</script>

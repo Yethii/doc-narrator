@@ -1,0 +1,43 @@
+{
+  "name": "doc-narrator-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/files.mjs dev && vite",
+    "models": "node scripts/models.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
+    "@mozilla/readability": "^0.6.0",
+    "@noble/hashes": "^2.5.1",
+    "@wllama/wllama": "^4.1.0",
+    "@wllama/wllama-compat": "^4.1.0",
+    "dompurify": "^3.5.1",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.94.0",
+    "marked": "^18.4.2",
+    "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
+    "phonemizer": "^1.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "pdf-lib": "^1.17.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  }
+}
