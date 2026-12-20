@@ -15,15 +15,16 @@ export type PlayerView = {
 }
 const initial: PlayerView = { id: '', index: 0, status: 'paused', elapsed: 0, total: 0, ready: false }
 export const samples: Record<string, Omit<Track, 'blob'>> = baked
-export async function trackFor(doc: RecordInfo): Promise<Track | undefined> {
-  const saved = await (await db).get('tracks', doc.id)
+export async function trackFor(doc: RecordInfo, key = doc.activeRecording): Promise<Track | undefined> {
+  if (!key) return
+  const saved = await (await db).get('tracks', key)
   if (saved) {
     const { data, ...meta } = saved
     return data
       ? { ...meta, blob: new Blob([data], { type: 'audio/mpeg' }) }
       : (saved as unknown as Track)
   }
-  if (doc.starter && samples[doc.id]) {
+  if (key === doc.id && doc.starter && samples[doc.id]) {
     const response = await fetch('/listen/' + doc.id + '.mp3')
     if (!response.ok) throw Error('Sample unavailable. Reopen the app while connected to the host.')
     return { ...samples[doc.id], blob: await response.blob() }
@@ -53,26 +54,6 @@ export class Player {
   private current?: RecordInfo
   private audio = new Audio()
   private track?: Track
-  private replacement?: Track
-  recorded(doc: RecordInfo, track: Track) {
-    this.current = doc
-    this.replacement = track
-    // Finish the live sentence before moving to the corresponding MP3 cue.
-    if (this.state.status !== 'playing' || this.track)
-      this.useRecording(this.state.index, this.state.status !== 'paused')
-  }
-  private useRecording(index: number, play: boolean) {
-    const track = this.replacement!
-    this.replacement = undefined
-    ++this.version
-    this.clearLive()
-    this.track = track
-    this.setAudio(track.blob)
-    const elapsed = track.starts[index] || 0
-    if (elapsed) this.audio.currentTime = elapsed
-    this.emit({ index, elapsed, total: track.duration, ready: true, status: 'paused' })
-    if (play) void this.play()
-  }
   private url = ''
   private version = 0
   private utterance?: SpeechSynthesisUtterance
@@ -217,19 +198,18 @@ export class Player {
   close() {
     ++this.version
     this.clearLive()
-    this.replacement = undefined
     this.track = undefined
     this.current = undefined
     this.setAudio()
     this.emit(initial)
     if (navigator.mediaSession) navigator.mediaSession.metadata = null
   }
-  async select(doc: RecordInfo, autoplay = false, force = false) {
+  async select(doc: RecordInfo, autoplay = false, force = false, loaded?: Track) {
     if (this.current?.id === doc.id && !force) {
       if (autoplay) this.play()
       return
     }
-    if (this.current && this.state.status === 'playing') this.persist()
+    if (this.current && this.current.id !== doc.id && this.state.status === 'playing') this.persist()
     this.close()
     const v = this.version
     this.current = doc
@@ -261,7 +241,7 @@ export class Player {
     }
     if (doc.audioVoice) {
       try {
-        const track = await trackFor(doc)
+        const track = loaded ?? (await trackFor(doc))
         if (v !== this.version) return
         if (track) {
           this.track = track
@@ -321,7 +301,6 @@ export class Player {
     if (!this.current) return
     const index = Math.max(0, Math.min(i, this.current.parts.length - 1))
     this.endOfTrack = false
-    if (this.replacement) return this.useRecording(index, play)
     if (this.track) {
       this.seek(this.track.starts[index] || 0)
       if (play && this.audio.paused) this.play()
@@ -342,7 +321,6 @@ export class Player {
       this.utterance = undefined
       window.speechSynthesis?.cancel()
     }
-    if (this.replacement) this.useRecording(this.state.index, false)
     this.emit({ status: 'paused' })
     this.persist(this.endOfTrack)
   }
@@ -353,10 +331,6 @@ export class Player {
   private advance() {
     if (!this.current) return
     const next = this.clip ? this.clip.start + this.clip.track.starts.length : this.state.index + 1
-    if (this.replacement) {
-      if (next < this.current.parts.length) return this.useRecording(next, true)
-      this.useRecording(this.state.index, false)
-    }
     if (!this.track && next < this.current.parts.length) {
       this.queue.delete(this.clip?.start ?? this.state.index)
       this.clip = undefined

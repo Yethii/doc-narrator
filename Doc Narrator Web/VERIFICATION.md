@@ -1,5 +1,35 @@
 # Doc Narrator Web verification
 
+## Per-document recordings and live playback
+
+Build `dfe107d7d44a84d8` was published to the existing private HTTPS host. The origin variable is the private host address. Commands ran in the web project. The temporary local servers and the simulator used synthetic test recordings. The web host kept its existing pairing and worker configuration.
+
+```sh
+npm run check && node_modules/.bin/vite build --outDir .release >/tmp/dn-multi-build.log 2>&1 && node scripts/offline.mjs .release
+mv dist .private/before-multiple-0c23d8d7 && mv .release dist && PORT=4194 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4194 npm test -- reader.spec.ts --grep 'Mac job' --reporter=line --output=/tmp/dn-multi-mac > /tmp/dn-multi-mac.log 2>&1
+TEST_URL=http://127.0.0.1:4194 npm test -- --workers=2 --grep-invert 'Mac job|recover blocked|on-device preparation|recording library' --reporter=line --output=/tmp/dn-multi-regression > /tmp/dn-multi-regression.log 2>&1
+PREVIOUS_BUILD=.private/before-multiple-0c23d8d7 TEST_URL=http://127.0.0.1:4194 npm test -- recordings.spec.ts --workers=2 --reporter=line --output=/tmp/dn-multi-upgrade > /tmp/dn-multi-upgrade.log 2>&1
+TEST_URL=http://127.0.0.1:4194 npm test -- reader.spec.ts --grep 'on-device preparation' --reporter=line --output=/tmp/dn-multi-prep > /tmp/dn-multi-prep.log 2>&1
+/usr/bin/python3 scripts/background.py publish
+curl -fsS "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+curl -fsS "$NARRATOR_ORIGIN/sw.js" | cmp - dist/sw.js
+TEST_URL="$NARRATOR_ORIGIN" npm test -- reader.spec.ts --project=webkit --grep 'Mac job' --reporter=line --output=/tmp/dn-multi-private > /tmp/dn-multi-private.log 2>&1
+PORT=4192 node scripts/serve.mjs
+xcrun simctl bootstatus 62ADEB08-D716-4CAB-8856-682AA0FBB594 -b >/tmp/dn-multi-sim.log
+node scripts/show-code.mjs 4192 | awk '/[0-9]{8}$/ {printf "%s",$NF}' | /tmp/dn-sign.jCw5IQ/ui/axe type --stdin --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594 >/dev/null 2>&1
+kill -TERM 30869 27922
+xcrun simctl terminate 62ADEB08-D716-4CAB-8856-682AA0FBB594 com.apple.webapp
+node --check tests/paper.mjs
+git diff --check
+```
+
+TypeScript, build, manifest and worker comparisons passed. The local browser runs reported 2, 18, 2 and 2 passes respectively. The repeated WebKit Mac job test on the deployed private address passed in 47.2 seconds. Offline scenarios produced expected network errors. The Mac job tests generated Heart and Emma through the real local model. They checked offline switching, two sizes, byte-identical export of Heart after Emma was added, cancellation of deletion, deletion of Heart and playback of Emma after reload.
+
+The upgrade test used an actual MP3 generated with the preceding build. Chromium and WebKit preserved its bytes through upgrade, generated a second recording offline and switched Michael → Heart → live → Michael at sentence 2. Both deleted the active recording, reloaded the remaining one, kept a live selection across reload, found the document under Saved audio and deleted only its final MP3. The document remained available and the tracks store was empty.
+
+On the iOS 26.4 simulator I approved the Home Screen update, opened a synthetic document's options and saw its 112.6 KB Heart recording. I added a Mac-generated Emma recording and [checked both entries](docs/iphone-recordings.png). I stopped the temporary simulator host, terminated the web app and relaunched from its icon. I observed the Emma playback clock, switched to Heart during playback and then switched to live narration through the end. I restarted the temporary host for unpairing, removed only the new test recording, stopped the host and replayed Heart. The production host was left running. The physical iPhone, lock screen and full research paper were not tested on this build.
+
 ## Updating during playback or preparation and entering a Mac code
 
 Published build `0c23d8d702011962`. The private HTTPS manifest and service worker both matched the local build. The Mac check returned `{"mac":true,"pair":true,"engine":"kokoro-mlx-bf16"} 200` without a credential. The following commands ran from the web project with NARRATOR_ORIGIN set to the existing private HTTPS address. The upgrade tests use temporary loopback hosts to switch between builds without changing anyone's installed version.

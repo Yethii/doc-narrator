@@ -21,6 +21,15 @@ export type Turn = {
   date: number
   summary?: boolean
 }
+export type Recording = {
+  id: string
+  voice: string
+  duration: number
+  bytes: number
+  origin: 'Mac' | 'This device' | 'Earlier recording' | 'Sample'
+  created?: number
+  paper?: boolean
+}
 export type RecordInfo = {
   id: string
   title: string
@@ -28,6 +37,8 @@ export type RecordInfo = {
   sourceBytes?: number
   sourceName?: string
   audioBytes?: number
+  recordings?: Recording[]
+  activeRecording?: string
   created: number
   last: number
   art: number
@@ -187,7 +198,7 @@ export async function libraryDocs() {
   // Only look up large legacy payloads once, one record at a time.
   for (const d of docs) {
     const source = !d.starter && d.sourceBytes === undefined
-    const audio = d.audioVoice && d.audioBytes === undefined
+    const audio = d.audioVoice && !d.recordings
     if (!source && !audio) continue
     const tx = database.transaction(['docs', 'originals', 'tracks'], 'readwrite')
     const current = await tx.objectStore('docs').get(d.id)
@@ -196,7 +207,23 @@ export async function libraryDocs() {
       const raw = await tx.objectStore('originals').get(d.id)
       if (raw) current.sourceBytes = raw instanceof Blob ? raw.size : raw.data.byteLength
     }
-    if (audio) current.audioBytes = (await tx.objectStore('tracks').get(d.id))?.data.byteLength ?? 0
+    // Retain the previous document-keyed MP3 in place, including on low-storage devices.
+    if (current.audioVoice && !current.recordings) {
+      if (current.audioBytes === undefined && !current.starter) {
+        const old = await tx.objectStore('tracks').get(d.id)
+        current.audioBytes = old?.data?.byteLength ?? (old as unknown as Track)?.blob?.size ?? 0
+      }
+      current.activeRecording = d.id
+      current.recordings = [
+        {
+          id: d.id,
+          voice: current.audioVoice,
+          duration: current.duration ?? 0,
+          bytes: current.audioBytes ?? 0,
+          origin: current.starter ? 'Sample' : 'Earlier recording',
+        },
+      ]
+    }
     await tx.objectStore('docs').put(current, d.id)
     await tx.done
     Object.assign(d, current)
@@ -213,10 +240,12 @@ export async function saveDoc(doc: RecordInfo) {
     await tx.store.put(
       {
         ...doc,
+        activeRecording: saved.activeRecording,
+        recordings: saved.recordings,
         audioVoice: saved.audioVoice,
         audioBytes: saved.audioBytes,
         duration: saved.duration,
-        offset: doc.audioVoice === saved.audioVoice ? doc.offset : undefined,
+        offset: doc.activeRecording === saved.activeRecording ? doc.offset : saved.offset,
       },
       doc.id,
     )
@@ -257,6 +286,7 @@ export async function dropDoc(id: string) {
   await Promise.all([
     tx.objectStore('docs').delete(id),
     tx.objectStore('tracks').delete(id),
+    tx.objectStore('tracks').delete(IDBKeyRange.bound(id + '/', id + '/\uffff')),
     tx.objectStore('originals').delete(id),
     tx.done,
   ])
@@ -280,32 +310,79 @@ export function progressOf(d: RecordInfo) {
 export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
-export async function addTrack(id: string, track: Track | null, signal?: AbortSignal) {
-  const bytes = track ? await track.blob.arrayBuffer() : null
+function audioState(recordings: Recording[], selected?: string) {
+  const active = recordings.find((item) => item.id === selected)
+  return {
+    recordings,
+    activeRecording: active?.id,
+    audioVoice: active?.voice,
+    duration: active?.duration,
+    audioBytes: recordings.reduce((total, item) => total + item.bytes, 0),
+  }
+}
+
+export async function addTrack(
+  id: string,
+  track: Track,
+  remote: boolean,
+  paper: boolean | undefined,
+  signal: AbortSignal,
+  select: () => boolean,
+) {
+  const data = await track.blob.arrayBuffer()
   const database = await db
-  signal?.throwIfAborted()
+  signal.throwIfAborted()
   const tx = database.transaction(['docs', 'tracks', 'meta', 'chunks'], 'readwrite')
   const docs = tx.objectStore('docs')
-  const draft = await tx.objectStore('meta').get(draftKey)
-  if (track && draft && JSON.parse(draft).docId === id) {
-    await tx.objectStore('meta').delete(draftKey)
-    await tx.objectStore('chunks').delete(draftRange())
-  }
   const doc = await docs.get(id)
   if (!doc) throw Error('The document was removed.')
-  if (track && bytes)
-    await tx
-      .objectStore('tracks')
-      .put({ starts: track.starts, duration: track.duration, voice: track.voice, data: bytes }, id)
-  else await tx.objectStore('tracks').delete(id)
-  const patch = {
-    audioBytes: bytes?.byteLength,
-    duration: track?.duration,
-    audioVoice: track?.voice,
-    offset: undefined,
+  const item: Recording = {
+    id: id + '/' + crypto.randomUUID(),
+    voice: track.voice,
+    bytes: data.byteLength,
+    duration: track.duration,
+    created: Date.now(),
+    origin: remote ? 'Mac' : 'This device',
+    paper,
   }
-  await docs.put({ ...doc, ...patch }, id)
-  await tx.done
+  const draft = await tx.objectStore('meta').get(draftKey)
+  const changes = audioState([item, ...(doc.recordings || [])], select() ? item.id : doc.activeRecording)
+  const patch =
+    changes.activeRecording === doc.activeRecording ? changes : { ...changes, offset: undefined }
+  // Publish the new bytes, list and selection together. Keep prior recordings on quota failure.
+  const writes: Promise<unknown>[] = [
+    tx
+      .objectStore('tracks')
+      .add({ starts: track.starts, duration: track.duration, voice: track.voice, data }, item.id),
+    docs.put({ ...doc, ...patch }, id),
+    tx.done,
+  ]
+  if (draft && JSON.parse(draft).docId === id) {
+    writes.push(tx.objectStore('meta').delete(draftKey), tx.objectStore('chunks').delete(draftRange()))
+  }
+  await Promise.all(writes)
+  return patch
+}
+
+export async function changeTrack(id: string, key: string | undefined, remove = false) {
+  const tx = (await db).transaction(['docs', 'tracks'], 'readwrite')
+  const docs = tx.objectStore('docs')
+  const doc = await docs.get(id)
+  if (!doc) throw Error('The document was removed.')
+  const items = doc.recordings || []
+  if (key && !items.some((item) => item.id === key)) throw Error('Recording unavailable.')
+  if (remove && (!key || doc.starter)) throw Error('Cannot remove this recording.')
+  const remaining = remove ? items.filter((item) => item.id !== key) : items
+  const selected = remove ? (doc.activeRecording === key ? remaining[0]?.id : doc.activeRecording) : key
+  const patch = {
+    ...audioState(remaining, selected),
+    ...(selected === doc.activeRecording ? {} : { offset: undefined }),
+  }
+  await Promise.all([
+    remove && key && tx.objectStore('tracks').delete(key),
+    docs.put({ ...doc, ...patch }, id),
+    tx.done,
+  ])
   return patch
 }
 

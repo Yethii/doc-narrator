@@ -73,7 +73,7 @@ try {
   await action('Process on Mac')
   await p.getByText('Paired on this device').waitFor()
   await p.getByLabel('Mac voice').selectOption('am_michael')
-  await action('Replace audio on Mac')
+  await action('Create with Mac')
   await p
     .locator('.voice-btn')
     .getByText('Michael', { exact: true })

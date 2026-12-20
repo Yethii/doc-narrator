@@ -64,7 +64,7 @@ export function Menu({
               </button>
               <button onClick={audio}>
                 <FileAudio />
-                {doc.audioVoice ? 'Saved audio and voice' : 'Prepare audio'}
+                {doc.recordings?.length ? 'Audio options' : 'Prepare audio'}
               </button>
             </>
           )}

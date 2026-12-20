@@ -47,7 +47,7 @@ export function Library({ receive, docs, section, now, open, toggle, add, menu, 
       (section === 'Library' ||
         (section === 'Favorites' && d.favorite) ||
         (section === 'Bookmarks' && d.marks.length) ||
-        (section === 'Saved audio' && d.audioVoice)) &&
+        (section === 'Saved audio' && !!d.recordings?.length)) &&
       (!q ||
         d.title.toLowerCase().includes(q) ||
         d.sourceName?.toLowerCase().includes(q) ||
@@ -291,7 +291,7 @@ export function Library({ receive, docs, section, now, open, toggle, add, menu, 
                           {clock(seconds(d))}
                         </>
                       )}
-                      {d.audioVoice && (
+                      {!!d.recordings?.length && (
                         <span title="Audio saved" className="saved-icon">
                           <Headphones />
                         </span>

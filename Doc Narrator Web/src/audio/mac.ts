@@ -14,7 +14,7 @@ function decode(data: string) {
 
 const endpoint = '/api/narration'
 const key = 'macRecording'
-type Pending = { docId: string; id: string; voice: string; completed?: number }
+type Pending = { docId: string; id: string; voice: string; paper?: boolean; completed?: number }
 const allowed =
   location.hostname === '127.0.0.1' ||
   (location.protocol === 'https:' && location.hostname.endsWith('.ts.net') && location.port === '9443')
@@ -83,6 +83,7 @@ export async function onMac(
   doc: RecordInfo,
   lines: string[],
   voice: string,
+  paper: boolean,
   signal: AbortSignal,
   report: (fraction: number, stage: string) => void,
   resume?: Pending,
@@ -117,7 +118,7 @@ export async function onMac(
       report(0, 'Sending encrypted text')
       await request(id, 'start', { box: encode(payload) }, signal)
       signal.throwIfAborted()
-      localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id }))
+      localStorage.setItem(key, JSON.stringify({ id, voice, paper, docId: doc.id }))
     } catch (e) {
       if (id) clearMac(id)
       if (e instanceof JobError) throw e
@@ -134,7 +135,7 @@ export async function onMac(
       signal.throwIfAborted()
       if (completed > high) {
         high = completed
-        localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id, completed: high }))
+        localStorage.setItem(key, JSON.stringify({ id, voice, paper, docId: doc.id, completed: high }))
       }
       fraction = Math.min(1, high / doc.parts.length)
       if (ready) {

@@ -80,7 +80,7 @@ test('actual local models, fresh offline reload, MP3, chat and summary', async (
   await expect(button(p, 'Play')).toBeVisible()
   await button(p, 'Voice and saved audio').tap()
   const download = p.waitForEvent('download')
-  await button(p, 'Save MP3').tap()
+  await button(p, 'Export MP3').tap()
   const file = await download
   await file.saveAs(info.outputPath('canal.mp3'))
   await button(p, 'Close').tap()

@@ -2298,3 +2298,124 @@ progress::-webkit-progress-value {
   -webkit-text-security: none;
   letter-spacing: normal;
 }
+
+.recordings {
+  display: grid;
+  gap: 12px;
+}
+.recording-summary {
+  margin-top: 9px;
+  font-size: 14px;
+}
+.recording-summary span,
+.source-play small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.source-row {
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.source-row.selected {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.source-play,
+.live-source,
+.recording-actions,
+.recording-actions button,
+.source-selected {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.source-play {
+  width: 100%;
+  padding: 14px 12px;
+  text-align: left;
+  font-size: 14px;
+}
+.source-play small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+.play-disc {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  background: var(--light);
+  border-radius: 50%;
+}
+.selected .play-disc {
+  color: var(--on);
+  background: var(--deep);
+}
+.source-selected {
+  font-size: 11px;
+  gap: 3px;
+  color: var(--accent);
+}
+.source-selected svg.lucide,
+.play-disc svg.lucide,
+.recording-actions svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.live-source {
+  justify-content: space-between;
+  padding-right: 10px;
+}
+.live-source select {
+  flex-shrink: 0;
+  max-width: 48%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 14px;
+  padding: 9px;
+  border-radius: 9px;
+}
+.recording-actions,
+.remove-recording {
+  border-top: 1px solid var(--border);
+}
+.recording-actions {
+  gap: 0;
+}
+.recording-actions button {
+  justify-content: center;
+  font-size: 13px;
+  min-height: 44px;
+  flex: 1;
+  gap: 6px;
+}
+.recording-actions button + button {
+  border-left: 1px solid var(--border);
+}
+.remove-recording {
+  padding: 12px;
+}
+.remove-recording .line {
+  margin-top: 10px;
+}
+@media (max-width: 680px) {
+  .voice-btn small {
+    display: block;
+    font-size: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .source-selected svg.lucide {
+    display: none;
+  }
+  .source-play {
+    padding-inline: 9px;
+    gap: 6px;
+  }
+  .voice-btn svg.lucide {
+    display: none;
+  }
+}

@@ -14,10 +14,11 @@ import {
   HardDrive,
 } from 'lucide-react'
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
-import { player, trackFor } from '../audio/player'
+import { player } from '../audio/player'
+import { Recordings, type SourceAction } from './Recordings'
 import { findMac, forgetMac, pairMac } from '../audio/mac'
-import { voiceName, voices, localSpeakers } from '../audio/voice'
-import { Dialog, IconButton, download } from './Common'
+import { voices, localSpeakers } from '../audio/voice'
+import { Dialog, IconButton } from './Common'
 import packs from '../packs.json'
 export type Installed = { voice: boolean; assistant: boolean }
 export type Prep = {
@@ -169,7 +170,7 @@ type AudioProps = {
   models: () => void
   prepare: (voice: string, remote?: boolean, paper?: boolean) => void
   prep?: Prep
-  remove: () => void
+  source: SourceAction
 }
 export function AudioOptions({
   macOnly,
@@ -179,7 +180,7 @@ export function AudioOptions({
   models,
   prepare,
   prep,
-  remove,
+  source,
 }: AudioProps) {
   const [paper, setPaper] = useState(
     () => isPaper(doc) && localStorage.getItem('paperNarration') !== 'off',
@@ -191,7 +192,11 @@ export function AudioOptions({
   const macVoice = selectedMacVoice || (player.voice === 'system' ? 'af_heart' : player.voice)
   const [checking, setChecking] = useState(true)
   const [attempt, retry] = useState(0)
+  const [create, setCreate] = useState(false)
+  const hasAudio = !!doc.recordings?.length
+  const listening = !macOnly && hasAudio && !create
   useEffect(() => {
+    if (listening || doc.starter) return
     let alive = true,
       checkId = 0
     const check = () => {
@@ -212,8 +217,10 @@ export function AudioOptions({
       window.removeEventListener('online', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [attempt])
-  const [voice, setVoice] = useState(player.voice)
+  }, [attempt, listening, doc.starter])
+  const [voice, setVoice] = useState(
+    installed && player.voice === 'system' && !!doc.recordings?.length ? 'af_heart' : player.voice,
+  )
   const [system, setSystem] = useState(localSpeakers)
   const [native, setNative] = useState(localStorage.getItem('systemVoice') || '')
   const [error, setError] = useState('')
@@ -226,268 +233,253 @@ export function AudioOptions({
   function select(id: string) {
     setVoice(id)
     if (id !== 'system') setMacVoice(id)
-    player.setVoice(id)
-  }
-  async function exportMP3() {
-    try {
-      const track = await trackFor(doc)
-      if (track) download(track.blob, doc.title + '.mp3')
-    } catch (e) {
-      setError(message(e))
-    }
+    if (!doc.recordings?.length) player.setVoice(id)
   }
   return (
-    <Dialog title={macOnly ? 'Process on Mac' : 'Voice and audio'} close={close}>
-      {!macOnly && doc.audioVoice && (
-        <div className="pack">
-          <div className="line">
-            <FileAudio />
-            <strong className="grow">Saved audio · {voiceName(doc.audioVoice)}</strong>
-            <IconButton label="Download MP3" onClick={exportMP3}>
-              <Download />
-            </IconButton>
-          </div>
-          <p>
-            This recording plays as one track. Start playback before locking your phone. If your browser
-            pauses, save the MP3 and play it from Files.
-          </p>
-          <button className="text-link" onClick={exportMP3}>
-            <Download />
-            Save MP3
+    <Dialog title={macOnly ? 'Process on Mac' : 'Audio options'} close={close}>
+      {hasAudio && !macOnly && !doc.starter && (
+        <div className="tabs audio-tabs">
+          <button className={!create ? 'current' : ''} onClick={() => setCreate(false)}>
+            Listen
           </button>
-          {!current && !doc.starter && (
-            <button className="quiet" onClick={remove}>
-              <Trash2 />
-              Delete recording
-            </button>
-          )}
+          <button className={create ? 'current' : ''} onClick={() => setCreate(true)}>
+            New recording
+          </button>
         </div>
       )}
-      {!doc.starter && (
+      {listening ? (
+        <Recordings doc={doc} installed={installed} source={source} models={models} system={system} />
+      ) : (
         <>
-          {!macOnly && !doc.audioVoice && (
-            <p>
-              Play starts live narration and queues the next two sentences with Kokoro. For screen-off
-              listening, prepare a recording here or on your Mac.
-            </p>
-          )}
-          {current && prep.remote ? (
-            <p>{prep.stage}. Return here within 10 minutes of completion to save the MP3.</p>
-          ) : mac ? (
-            <div className="pack stack">
-              <strong>Kokoro 82M · BF16 on your Mac</strong>
-              <p>
-                The app encrypts the text for your Mac. Once processing starts you can lock your phone.
-                Keep the Mac on and return within 10 minutes of completion to save the MP3.
-              </p>
-              {current && (
-                <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
+          {!doc.starter && (
+            <>
+              {!macOnly && !hasAudio && (
+                <p>
+                  Play starts live narration and queues the next two sentences with Kokoro. For
+                  screen-off listening, prepare a recording here or on your Mac.
+                </p>
               )}
-              {prep && !current && <p>Finish or cancel the other recording first.</p>}
-              <select
-                className="native-voice"
-                aria-label="Mac voice"
-                value={macVoice}
-                onChange={(e) => setMacVoice(e.target.value)}
-              >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} · {v.locale}
-                  </option>
-                ))}
-              </select>
-              {mac.pair ? (
-                <MacCode pin={pin} change={setPin} />
-              ) : (
-                <div className="line">
-                  <small>Paired on this device</small>
-                  {!prep && (
-                    <button
-                      className="text-link"
-                      onClick={async () => {
+              {current && prep.remote ? (
+                <p>{prep.stage}. Return here within 10 minutes of completion to save the MP3.</p>
+              ) : mac ? (
+                <div className="pack stack">
+                  <strong>Kokoro 82M · BF16 on your Mac</strong>
+                  <p>
+                    Your Mac receives encrypted text. Return within 10 minutes of completion. The app
+                    saves a new MP3 on this device for offline playback. Existing recordings stay saved.
+                  </p>
+                  {current && (
+                    <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
+                  )}
+                  {prep && !current && <p>Finish or cancel the other recording first.</p>}
+                  <select
+                    className="native-voice"
+                    aria-label="Mac voice"
+                    value={macVoice}
+                    onChange={(e) => setMacVoice(e.target.value)}
+                  >
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} · {v.locale}
+                      </option>
+                    ))}
+                  </select>
+                  {mac.pair ? (
+                    <MacCode pin={pin} change={setPin} />
+                  ) : (
+                    <div className="line">
+                      <small>Paired on this device</small>
+                      {!prep && (
+                        <button
+                          className="text-link"
+                          onClick={async () => {
+                            try {
+                              await forgetMac()
+                              setPin('')
+                              retry((n) => n + 1)
+                            } catch (e) {
+                              setError(message(e))
+                            }
+                          }}
+                        >
+                          Unpair
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    className="primary fill"
+                    disabled={pairing || (!!prep && !current) || (mac.pair && pin.length !== 8)}
+                    onClick={async (event) => {
+                      const button = event.currentTarget
+                      if (mac.pair) {
+                        setPairing(true)
+                        setError('')
                         try {
-                          await forgetMac()
+                          await pairMac(pin)
                           setPin('')
-                          retry((n) => n + 1)
+                          setMac({ pair: false })
                         } catch (e) {
                           setError(message(e))
+                          return
+                        } finally {
+                          setPairing(false)
                         }
-                      }}
-                    >
-                      Unpair
-                    </button>
+                      }
+                      if (button.isConnected) prepare(macVoice, true, paper)
+                    }}
+                  >
+                    <Cpu />
+                    {pairing
+                      ? 'Pairing…'
+                      : current
+                        ? 'Switch to Mac'
+                        : hasAudio
+                          ? 'Create with Mac'
+                          : 'Prepare on Mac'}
+                  </button>
+                </div>
+              ) : (
+                <div className="pack stack mac-help">
+                  <strong>{checking ? 'Looking for your Mac…' : 'Mac unavailable'}</strong>
+                  {!checking && (
+                    <>
+                      <p>
+                        Check that your Mac is awake and Tailscale is connected on both devices. Open Doc
+                        Narrator from the private Mac address. You can still play live offline.
+                      </p>
+                      <button className="soft-btn" onClick={() => retry((n) => n + 1)}>
+                        Retry Mac connection
+                      </button>
+                    </>
                   )}
                 </div>
               )}
-              {error && (
-                <p className="error" role="alert">
-                  {error}
-                </p>
+              {!(current && prep.remote) && doc.kind === 'PDF' && (
+                <div className="stack pack">
+                  <label className="night-option">
+                    <input
+                      type="checkbox"
+                      checked={paper}
+                      onChange={(e) => {
+                        setPaper(e.target.checked)
+                        if (isPaper(doc))
+                          localStorage.setItem('paperNarration', e.target.checked ? 'on' : 'off')
+                      }}
+                    />
+                    <strong>Paper narration</strong>
+                  </label>
+                  <p>
+                    Skip numbered citations, reference lists, and most graph labels and formula fragments
+                    in recordings. The original PDF stays intact.
+                  </p>
+                </div>
               )}
-              <button
-                className="primary fill"
-                disabled={pairing || (!!prep && !current) || (mac.pair && pin.length !== 8)}
-                onClick={async (event) => {
-                  const button = event.currentTarget
-                  if (mac.pair) {
-                    setPairing(true)
-                    setError('')
-                    try {
-                      await pairMac(pin)
-                      setPin('')
-                      setMac({ pair: false })
-                    } catch (e) {
-                      setError(message(e))
-                      return
-                    } finally {
-                      setPairing(false)
-                    }
-                  }
-                  if (button.isConnected) prepare(macVoice, true, paper)
-                }}
-              >
-                <Cpu />
-                {pairing
-                  ? 'Pairing…'
-                  : current
-                    ? 'Switch to Mac'
-                    : doc.audioVoice
-                      ? 'Replace audio on Mac'
-                      : 'Prepare on Mac'}
+            </>
+          )}
+          {!macOnly && (
+            <>
+              <h3>{hasAudio ? 'Record on this device' : 'Narration voice'}</h3>
+              <div className="voice-list">
+                {installed &&
+                  voices.map((v) => (
+                    <button
+                      key={v.id}
+                      className={v.id === voice ? 'chosen' : ''}
+                      onClick={() => select(v.id)}
+                    >
+                      <AudioLines />
+                      <span className="grow">
+                        {v.name}
+                        <small>{v.locale}</small>
+                      </span>
+                      {v.id === voice && <Check />}
+                    </button>
+                  ))}
+                <button className={voice === 'system' ? 'chosen' : ''} onClick={() => select('system')}>
+                  <Headphones />
+                  <span className="grow">
+                    Device voice
+                    <small>
+                      {system.length ? system.length + ' local voices' : 'No local voice detected'}
+                    </small>
+                  </span>
+                  {voice === 'system' && <Check />}
+                </button>
+              </div>
+              {voice === 'system' && system.length > 0 && (
+                <select
+                  className="native-voice"
+                  aria-label="Device voice"
+                  value={native}
+                  onChange={(e) => {
+                    localStorage.setItem('systemVoice', e.target.value)
+                    setNative(e.target.value)
+                    select('system')
+                  }}
+                >
+                  <option value="">Automatic</option>
+                  {system.map((v, i) => (
+                    <option key={i} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
+          )}
+          {current ? (
+            <div className="stack">
+              <p>
+                {prep.stage} · {prep.elapsed}s ·{' '}
+                {prep.remote ? 'Keep your Mac running.' : 'Keep this app open.'}
+              </p>
+              <progress value={prep.done || undefined} max={1} />
+              <button className="soft-btn" onClick={prep.cancel}>
+                Cancel preparation
               </button>
             </div>
-          ) : (
-            <div className="pack stack mac-help">
-              <strong>{checking ? 'Looking for your Mac…' : 'Mac unavailable'}</strong>
-              {!checking && (
-                <>
-                  <p>
-                    Check that your Mac is awake and Tailscale is connected on both devices. Open Doc
-                    Narrator from the private Mac address. You can still play live offline.
-                  </p>
-                  <button className="soft-btn" onClick={() => retry((n) => n + 1)}>
-                    Retry Mac connection
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-          {!(current && prep.remote) && doc.kind === 'PDF' && (
-            <div className="stack pack">
-              <label className="night-option">
-                <input
-                  type="checkbox"
-                  checked={paper}
-                  onChange={(e) => {
-                    setPaper(e.target.checked)
-                    if (isPaper(doc))
-                      localStorage.setItem('paperNarration', e.target.checked ? 'on' : 'off')
-                  }}
-                />
-                <strong>Paper narration</strong>
-              </label>
-              <p>
-                Skip numbered citations, reference lists, and most graph labels and formula fragments in
-                recordings. The original PDF stays intact.
-              </p>
-            </div>
-          )}
-        </>
-      )}
-      {!macOnly && (
-        <>
-          <h3>{doc.audioVoice ? 'Voice for new recordings' : 'Narration voice'}</h3>
-          <div className="voice-list">
-            {installed &&
-              voices.map((v) => (
+          ) : macOnly ? null : installed && voice !== 'system' ? (
+            <>
+              <p>Prepare on this device offline. Keep the app open until the recording is saved.</p>
+              <button
+                className="primary fill"
+                disabled={!!prep}
+                onClick={() => prepare(voice, undefined, paper)}
+              >
+                <FileAudio />
+                {hasAudio ? 'Add recording on this device' : 'Prepare audio'}
+              </button>
+              {!hasAudio && (
                 <button
-                  key={v.id}
-                  className={v.id === voice ? 'chosen' : ''}
-                  onClick={() => select(v.id)}
+                  className="text-link fill"
+                  onClick={() => {
+                    close()
+                    void player.play()
+                  }}
                 >
-                  <AudioLines />
-                  <span className="grow">
-                    {v.name}
-                    <small>{v.locale}</small>
-                  </span>
-                  {v.id === voice && <Check />}
+                  Play live
                 </button>
-              ))}
-            <button className={voice === 'system' ? 'chosen' : ''} onClick={() => select('system')}>
-              <Headphones />
-              <span className="grow">
-                Device voice
-                <small>
-                  {system.length ? system.length + ' local voices' : 'No local voice detected'}
-                </small>
-              </span>
-              {voice === 'system' && <Check />}
+              )}
+            </>
+          ) : !installed ? (
+            <button className="primary fill" onClick={models}>
+              <Download />
+              Get offline voices
             </button>
-          </div>
-          {voice === 'system' && system.length > 0 && (
-            <select
-              className="native-voice"
-              aria-label="Device voice"
-              value={native}
-              onChange={(e) => {
-                localStorage.setItem('systemVoice', e.target.value)
-                setNative(e.target.value)
-                select('system')
-              }}
-            >
-              <option value="">Automatic</option>
-              {system.map((v, i) => (
-                <option key={i} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
-            </select>
+          ) : (
+            <p>Choose a Kokoro voice above to prepare a recording.</p>
+          )}
+          {error && (!mac || doc.starter || (current && prep.remote)) && (
+            <p className="error">{error}</p>
           )}
         </>
       )}
-      {current ? (
-        <div className="stack">
-          <p>
-            {prep.stage} · {prep.elapsed}s ·{' '}
-            {prep.remote ? 'Keep your Mac running.' : 'Keep this app open.'}
-          </p>
-          <progress value={prep.done || undefined} max={1} />
-          <button className="soft-btn" onClick={prep.cancel}>
-            Cancel preparation
-          </button>
-        </div>
-      ) : macOnly ? null : installed && voice !== 'system' ? (
-        <>
-          <p>Prepare on this device offline. Keep the app open until the recording is saved.</p>
-          <button
-            className="primary fill"
-            disabled={!!prep || (doc.kind !== 'PDF' && doc.audioVoice === voice)}
-            onClick={() => prepare(voice, undefined, paper)}
-          >
-            <FileAudio />
-            {doc.audioVoice ? 'Replace saved audio' : 'Prepare audio'}
-          </button>
-          {!doc.audioVoice && (
-            <button
-              className="text-link fill"
-              onClick={() => {
-                close()
-                void player.play()
-              }}
-            >
-              Play live
-            </button>
-          )}
-        </>
-      ) : !installed ? (
-        <button className="primary fill" onClick={models}>
-          <Download />
-          Get offline voices
-        </button>
-      ) : (
-        <p>Choose a Kokoro voice above to prepare a recording.</p>
-      )}
-      {error && (!mac || doc.starter || (current && prep.remote)) && <p className="error">{error}</p>}
     </Dialog>
   )
 }

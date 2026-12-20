@@ -24,6 +24,7 @@ import { Ask } from './components/Ask'
 import {
   db,
   addTrack,
+  changeTrack,
   dropDoc,
   saveDoc,
   saveImports,
@@ -37,7 +38,7 @@ import {
 import { makeDoc, parseText } from './data/parse'
 import { receiveShare } from './data/share'
 import { seed } from './data/samples'
-import { player } from './audio/player'
+import { player, trackFor } from './audio/player'
 import { onMac, pendingMac, clearMac } from './audio/mac'
 import { recordingLines, isPaper } from './audio/paper'
 import { synth } from './audio/voice'
@@ -158,7 +159,7 @@ export default function App() {
       const job = pendingMac()
       if (job) {
         const item = latest.current.find((d) => d.id === job.docId)
-        if (item) void prepare(item, job.voice, true, job)
+        if (item) void prepare(item, job.voice, true, job, job.paper)
         else clearMac(job.id)
       } else if (voice) {
         const draft = await pendingLocal()
@@ -355,20 +356,33 @@ export default function App() {
     try {
       const lines = recordingLines(d, paper)
       const track = remote
-        ? await onMac(d, lines, voice, signal, report, resume, () =>
+        ? await onMac(d, lines, voice, paper, signal, report, resume, () =>
             notify('Mac started. You can lock your phone.'),
           )
         : await localRecording(d, lines, voice, paper, signal, report)
       if (signal.aborted) return
       report(1, 'Saving audio')
-      const changes = await addTrack(d.id, track, signal)
+      const changes = await addTrack(
+        d.id,
+        track,
+        remote,
+        d.kind === 'PDF' ? paper : undefined,
+        signal,
+        () => {
+          const active = player.get()
+          return (
+            (active.id !== d.id || active.status === 'paused') &&
+            latest.current.find((x) => x.id === d.id)?.activeRecording === d.activeRecording
+          )
+        },
+      )
       const job = pendingMac()
       if (remote && job?.docId === d.id) clearMac(job.id)
-      if (signal.aborted) return
       patch(d.id, changes, false)
       const saved = latest.current.find((x) => x.id === d.id)
-      if (saved && player.get().id === d.id) player.recorded(saved, track)
-      notify('Audio saved. Play the recording before locking your phone.')
+      if (saved && player.get().id === d.id && changes.activeRecording === changes.recordings[0].id)
+        void player.select(saved, false, true, track)
+      notify('Audio saved on this device. Available offline in Audio options.')
     } catch (e) {
       if (!signal.aborted) {
         notify('Could not prepare audio. ' + message(e))
@@ -388,17 +402,39 @@ export default function App() {
       if (!signal.aborted) clearProgress()
     }
   }
-  async function deleteTrack(d: RecordInfo) {
+  async function audioSource(d: RecordInfo, key?: string, remove = false) {
+    if (!remove && key === d.activeRecording) {
+      if (reader !== d.id) open(d, true)
+      else {
+        close()
+        if (player.get().status === 'paused') await player.play()
+      }
+      return
+    }
+    const loaded = !remove && key ? await trackFor(d, key) : undefined
+    if (!remove && key && !loaded) throw Error('Recording unavailable.')
+    const changes = await changeTrack(d.id, key, remove)
+    const changed = d.activeRecording !== changes.activeRecording
+    const state = player.get()
+    const here = state.id === d.id
+    patch(
+      d.id,
+      { ...changes, ...(changed && here ? { pos: state.index, offset: undefined } : {}) },
+      false,
+    )
+    const saved = latest.current.find((x) => x.id === d.id)
+    if (!saved) return
+    if (remove) {
+      if (here && changed) await player.select(saved, false, true)
+      return
+    }
+    if (reader !== d.id) {
+      history.pushState({ reader: d.id }, '', '#read/' + d.id)
+      setReader(d.id)
+      patch(d.id, { last: Date.now() })
+    }
     close()
-    player.pause()
-    const changes = await addTrack(d.id, null)
-    patch(d.id, changes, false)
-    if (player.get().id === d.id)
-      void player.select(
-        latest.current.find((x) => x.id === d.id)!,
-        false,
-        true,
-      )
+    await player.select(saved, true, true, loaded)
   }
   if (fatal)
     return (
@@ -642,7 +678,7 @@ export default function App() {
               installed={packs.voice}
               models={() => show('models')}
               prepare={(voice, remote, paper) => prepare(subject, voice, remote, undefined, paper)}
-              remove={() => deleteTrack(subject)}
+              source={(key, remove) => audioSource(subject, key, remove)}
             />
           )}
           {modal === 'ask' && (

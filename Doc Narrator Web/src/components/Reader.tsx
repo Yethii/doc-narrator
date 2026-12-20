@@ -266,7 +266,7 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
             <AudioLines />
             <span>
               <strong>{voiceName(doc.audioVoice || player.voice)}</strong>
-              <small>{doc.audioVoice ? 'Saved audio' : 'Local voice'}</small>
+              <small>{doc.audioVoice ? 'Saved audio' : 'Live'}</small>
             </span>
           </button>
           <div className="transport controls">
@@ -308,7 +308,7 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
           <b>·</b>
           <button onClick={() => action('audio')}>
             <ListMusic />
-            {doc.audioVoice ? (
+            {doc.recordings?.length ? (
               'Audio options'
             ) : (
               <>

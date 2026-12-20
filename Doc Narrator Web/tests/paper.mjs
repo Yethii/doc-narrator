@@ -87,10 +87,14 @@ try {
         new Promise((res) => {
           const req = indexedDB.open('doc-narrator')
           req.onsuccess = () => {
-            const track = req.result.transaction('tracks').objectStore('tracks').get(id)
-            track.onsuccess = () => {
-              const { starts, duration } = track.result
-              res({ starts, duration })
+            const tx = req.result.transaction(['docs', 'tracks'])
+            const record = tx.objectStore('docs').get(id)
+            record.onsuccess = () => {
+              const track = tx.objectStore('tracks').get(record.result.activeRecording)
+              track.onsuccess = () => {
+                const { starts, duration } = track.result
+                res({ starts, duration })
+              }
             }
           }
         }),
@@ -113,7 +117,7 @@ try {
     await p.reload()
     await tap('Audio options')
     const download = p.waitForEvent('download')
-    await tap('Save MP3')
+    await tap('Export MP3')
     await (await download).delete()
     await tap('Close')
     const i = doc.parts.findIndex((x) => x.page === 2)
