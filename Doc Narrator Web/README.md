@@ -55,7 +55,7 @@ In the installed touch app, Play with a Kokoro voice prepares and saves one cont
 
 ## Send files from other apps
 
-**Once on iPhone** — Choose **Send to Doc Narrator → Install Share Sheet action** in the library, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
+**Once on iPhone** — If opening the installer shows the library, use Safari with the private app address followed by `/models/Send-to-Doc-Narrator.shortcut`. Early offline builds intercept ordinary links. This address downloads the same signed file even with that build installed. In the updated app, choose **Send to Doc Narrator → Install Share Sheet action** in the library, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
 
 **Each time** — In Files, Mail or another app, choose **Share → View More** and scroll down to **Send to Doc Narrator** in the [actions list](https://support.apple.com/guide/shortcuts/launch-a-shortcut-from-another-app-apd163eb9f95/ios). [WebKit still tracks support for Web Share Target](https://bugs.webkit.org/show_bug.cgi?id=194593). Allow copying if asked. Notifications are optional. Open Doc Narrator from the Home Screen, select **Paste shared file**, then **Paste** when prompted. Wait for the document or library to appear. Sharing alone puts files on the phone's clipboard. Pasting saves the copy. Use the same Home Screen installation each time.
 

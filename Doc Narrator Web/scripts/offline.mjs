@@ -1,8 +1,9 @@
 const dir = process.argv[2] || 'dist'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
-import { copyAssets, clean } from './files.mjs'
+import { copyAssets, copyShortcutInstaller, clean } from './files.mjs'
 copyAssets(dir)
+copyShortcutInstaller(dir)
 clean(dir)
 const assets = readdirSync(dir, { recursive: true })
   .filter(

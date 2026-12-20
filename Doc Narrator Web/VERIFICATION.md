@@ -1,5 +1,18 @@
 # Doc Narrator Web verification
 
+## Installer download for earlier versions
+
+The original green build's service worker sends navigations to the library except for downloads under `/models/`. The additional shortcut address there serves the identical signed file. It is excluded from the app cache, so existing users can reach it before upgrading. The original cached copy is still used by the library's offline install button.
+
+```sh
+node .private/shortcut-link.mjs
+curl -fsS "$NARRATOR_ORIGIN/models/Send-to-Doc-Narrator.shortcut" -D - -o /tmp/dn-installer-legacy.shortcut
+cmp /tmp/dn-installer-legacy.shortcut 'public/Send to Doc Narrator.shortcut'
+xcrun simctl openurl 62ADEB08-D716-4CAB-8856-682AA0FBB594 "$NARRATOR_ORIGIN/models/Send-to-Doc-Narrator.shortcut"
+```
+
+A local Playwright probe loaded the archived green build, kept its worker active and switched the host to the current distribution. Chromium and WebKit both opened the library with the old address and downloaded the exact 22,323-byte signed file at the replacement address. The private HTTPS comparison passed. I tapped Download in simulator Safari. Safari returned to the previously displayed library. I opened Downloads, tapped the new file and reached the Shortcuts screen with Appears in Share Sheet and Add Shortcut. The simulator already had a download so iOS suffixed its name with 2. I did not add a duplicate. No physical iPhone test was performed.
+
 ## Black reader, automatic hosting and paper narration
 
 Build `f1d244ed5d5f39a8` is served on this Mac's private Tailscale HTTPS origin. In the commands below `NARRATOR_ORIGIN` was set to that address, including port 9443. The code is obtained inside the test without printing it. The login item serves a local copy from Application Support on loopback port 4186. I confirmed that the 9443 proxy pointed there and that the other two existing private proxies retained their prior targets.
