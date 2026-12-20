@@ -162,6 +162,7 @@ export function Models({ installed, changed, close, offline }: ModelsProps) {
   )
 }
 type AudioProps = {
+  macOnly: boolean
   doc: RecordInfo
   close: () => void
   installed: boolean
@@ -170,19 +171,54 @@ type AudioProps = {
   prep?: Prep
   remove: () => void
 }
-export function AudioOptions({ doc, close, installed, models, prepare, prep, remove }: AudioProps) {
+export function AudioOptions({
+  macOnly,
+  doc,
+  close,
+  installed,
+  models,
+  prepare,
+  prep,
+  remove,
+}: AudioProps) {
   const [paper, setPaper] = useState(
     () => isPaper(doc) && localStorage.getItem('paperNarration') !== 'off',
   )
   const [mac, setMac] = useState<{ pair: boolean; fast: boolean }>()
   const [pin, setPin] = useState('')
-  const [macVoice, setMacVoice] = useState(player.voice === 'system' ? 'af_heart' : player.voice)
+  const [selectedMacVoice, setMacVoice] = useState('')
+  const macVoice =
+    selectedMacVoice ||
+    (mac?.fast && (macOnly || doc.parts.length >= 80)
+      ? 'mac_samantha'
+      : player.voice === 'system'
+        ? 'af_heart'
+        : player.voice)
+  const [checking, setChecking] = useState(true)
+  const [attempt, retry] = useState(0)
   useEffect(() => {
-    void findMac().then((mac) => {
-      setMac(mac)
-      if (mac?.fast && doc.parts.length >= 80) setMacVoice('mac_samantha')
-    })
-  }, [])
+    let alive = true,
+      checkId = 0
+    const check = () => {
+      if (document.hidden) return
+      const id = ++checkId
+      setChecking(true)
+      void findMac().then((result) => {
+        if (!alive || id !== checkId) return
+        setMac(result)
+        if (!result?.fast) setMacVoice((old) => (old === 'mac_samantha' ? '' : old))
+        setChecking(false)
+      })
+    }
+    check()
+    window.addEventListener('online', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      alive = false
+      window.removeEventListener('online', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [attempt])
   const [voice, setVoice] = useState(player.voice)
   const [system, setSystem] = useState(localSpeakers)
   const [native, setNative] = useState(localStorage.getItem('systemVoice') || '')
@@ -207,8 +243,8 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
     }
   }
   return (
-    <Dialog title="Voice and audio" close={close}>
-      {doc.audioVoice && (
+    <Dialog title={macOnly ? 'Process on Mac' : 'Voice and audio'} close={close}>
+      {!macOnly && doc.audioVoice && (
         <div className="pack">
           <div className="line">
             <FileAudio />
@@ -225,7 +261,7 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
             <Download />
             Save MP3
           </button>
-          {!doc.starter && (
+          {!current && !doc.starter && (
             <button className="quiet" onClick={remove}>
               <Trash2 />
               Delete recording
@@ -233,39 +269,27 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
           )}
         </div>
       )}
-      {!current && !doc.starter && (
+      {!doc.starter && (
         <>
-          <p>
-            For screen-off listening, prepare one continuous recording. Keep this app open for phone
-            preparation. Live speech needs the screen on.
-          </p>
-          {doc.kind === 'PDF' && (
-            <div className="stack pack">
-              <label className="night-option">
-                <input
-                  type="checkbox"
-                  checked={paper}
-                  onChange={(e) => {
-                    setPaper(e.target.checked)
-                    if (isPaper(doc))
-                      localStorage.setItem('paperNarration', e.target.checked ? 'on' : 'off')
-                  }}
-                />
-                <strong>Paper narration</strong>
-              </label>
-              <p>
-                Skip numbered citations, reference lists, and most graph labels and formula fragments in
-                recordings. The original PDF stays intact.
-              </p>
-            </div>
+          {!macOnly && !doc.audioVoice && (
+            <p>
+              Play starts live narration and queues the next two sentences with Kokoro. For screen-off
+              listening, prepare a recording here or on your Mac.
+            </p>
           )}
-          {mac ? (
+          {current && prep.remote ? (
+            <p>{prep.stage}. Return here within an hour of completion to save the MP3.</p>
+          ) : mac ? (
             <div className="pack stack">
               <strong>Mac available</strong>
               <p>
-                Send this document’s text to your Mac for local processing. Leave the Mac on. Return here
-                to save the recording within an hour of completion.
+                Send the text to your Mac. Once processing starts you can lock your phone. Keep the Mac
+                on and return within an hour of completion to save the MP3.
               </p>
+              {current && (
+                <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
+              )}
+              {prep && !current && <p>Finish or cancel the other recording first.</p>}
               <select
                 className="native-voice"
                 aria-label="Mac voice"
@@ -293,64 +317,101 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
               )}
               <button
                 className="primary fill"
-                disabled={!!prep || (mac.pair && pin.length !== 8)}
+                disabled={(!!prep && !current) || (mac.pair && pin.length !== 8)}
                 onClick={() => prepare(macVoice, pin, paper)}
               >
                 <Cpu />
-                {doc.audioVoice ? 'Replace audio on Mac' : 'Prepare on Mac'}
+                {current ? 'Switch to Mac' : doc.audioVoice ? 'Replace audio on Mac' : 'Prepare on Mac'}
               </button>
             </div>
           ) : (
-            <details className="mac-help">
-              <summary>Prepare on Mac</summary>
+            <div className="pack stack mac-help">
+              <strong>{checking ? 'Looking for your Mac…' : 'Mac unavailable'}</strong>
+              {!checking && (
+                <>
+                  <p>
+                    Check that your Mac is awake and Tailscale is connected on both devices. Open Doc
+                    Narrator from the private Mac address. You can still play live offline.
+                  </p>
+                  <button className="soft-btn" onClick={() => retry((n) => n + 1)}>
+                    Retry Mac connection
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {!(current && prep.remote) && doc.kind === 'PDF' && (
+            <div className="stack pack">
+              <label className="night-option">
+                <input
+                  type="checkbox"
+                  checked={paper}
+                  onChange={(e) => {
+                    setPaper(e.target.checked)
+                    if (isPaper(doc))
+                      localStorage.setItem('paperNarration', e.target.checked ? 'on' : 'off')
+                  }}
+                />
+                <strong>Paper narration</strong>
+              </label>
               <p>
-                Check that the Mac is awake and Tailscale is connected on both devices. Reopen this panel
-                for the Mac option. You can still prepare on this device offline.
+                Skip numbered citations, reference lists, and most graph labels and formula fragments in
+                recordings. The original PDF stays intact.
               </p>
-            </details>
+            </div>
           )}
         </>
       )}
-      <h3>{doc.audioVoice ? 'Voice for new recordings' : 'Narration voice'}</h3>
-      <div className="voice-list">
-        {installed &&
-          voices.map((v) => (
-            <button key={v.id} className={v.id === voice ? 'chosen' : ''} onClick={() => select(v.id)}>
-              <AudioLines />
+      {!macOnly && (
+        <>
+          <h3>{doc.audioVoice ? 'Voice for new recordings' : 'Narration voice'}</h3>
+          <div className="voice-list">
+            {installed &&
+              voices.map((v) => (
+                <button
+                  key={v.id}
+                  className={v.id === voice ? 'chosen' : ''}
+                  onClick={() => select(v.id)}
+                >
+                  <AudioLines />
+                  <span className="grow">
+                    {v.name}
+                    <small>{v.locale}</small>
+                  </span>
+                  {v.id === voice && <Check />}
+                </button>
+              ))}
+            <button className={voice === 'system' ? 'chosen' : ''} onClick={() => select('system')}>
+              <Headphones />
               <span className="grow">
-                {v.name}
-                <small>{v.locale}</small>
+                Device voice
+                <small>
+                  {system.length ? system.length + ' local voices' : 'No local voice detected'}
+                </small>
               </span>
-              {v.id === voice && <Check />}
+              {voice === 'system' && <Check />}
             </button>
-          ))}
-        <button className={voice === 'system' ? 'chosen' : ''} onClick={() => select('system')}>
-          <Headphones />
-          <span className="grow">
-            Device voice
-            <small>{system.length ? system.length + ' local voices' : 'No local voice detected'}</small>
-          </span>
-          {voice === 'system' && <Check />}
-        </button>
-      </div>
-      {voice === 'system' && system.length > 0 && (
-        <select
-          className="native-voice"
-          aria-label="Device voice"
-          value={native}
-          onChange={(e) => {
-            localStorage.setItem('systemVoice', e.target.value)
-            setNative(e.target.value)
-            select('system')
-          }}
-        >
-          <option value="">Automatic</option>
-          {system.map((v, i) => (
-            <option key={i} value={v.voiceURI}>
-              {v.name} ({v.lang})
-            </option>
-          ))}
-        </select>
+          </div>
+          {voice === 'system' && system.length > 0 && (
+            <select
+              className="native-voice"
+              aria-label="Device voice"
+              value={native}
+              onChange={(e) => {
+                localStorage.setItem('systemVoice', e.target.value)
+                setNative(e.target.value)
+                select('system')
+              }}
+            >
+              <option value="">Automatic</option>
+              {system.map((v, i) => (
+                <option key={i} value={v.voiceURI}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          )}
+        </>
       )}
       {current ? (
         <div className="stack">
@@ -363,7 +424,7 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
             Cancel preparation
           </button>
         </div>
-      ) : installed && voice !== 'system' ? (
+      ) : macOnly ? null : installed && voice !== 'system' ? (
         <>
           <p>Prepare on this device offline. Keep the app open until the recording is saved.</p>
           <button
@@ -379,10 +440,10 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
               className="text-link fill"
               onClick={() => {
                 close()
-                player.playLive()
+                void player.play()
               }}
             >
-              Play live instead
+              Play live
             </button>
           )}
         </>
@@ -446,9 +507,19 @@ export function Settings({
           The tide was on its way out.
         </p>
         <label>Appearance</label>
-        <div className="tabs">
-          {['Light', 'Sepia', 'Dark', 'Auto'].map((t) => (
-            <button key={t} className={t === theme ? 'current' : ''} onClick={() => setTheme(t)}>
+        <div className="theme-grid">
+          {Object.entries({
+            Dark: '#000000',
+            Graphite: '#31333b',
+            Midnight: '#263e80',
+            Ember: '#884825',
+            Plum: '#643b71',
+            Light: '#ffffff',
+            Sepia: '#f3dfbc',
+            Auto: 'linear-gradient(135deg,#fff 50%,#111 50%)',
+          }).map(([t, color]) => (
+            <button key={t} aria-pressed={t === theme} onClick={() => setTheme(t)}>
+              <span aria-hidden="true" style={{ background: color }} />
               {t}
             </button>
           ))}

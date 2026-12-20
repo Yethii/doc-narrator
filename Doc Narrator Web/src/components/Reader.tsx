@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -16,6 +16,7 @@ import {
   SkipBack,
   SkipForward,
   ListMusic,
+  Monitor,
   Timer,
 } from 'lucide-react'
 import { clock, type RecordInfo } from '../data/store'
@@ -23,8 +24,10 @@ import { player, type PlayerView } from '../audio/player'
 import { voiceName } from '../audio/voice'
 import { Busy, IconButton, Dialog, Choice } from './Common'
 const PDF = lazy(() => import('./PdfPage'))
-export type ReaderAction = 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
+export type ReaderAction = 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
 type Props = {
+  ring?: ReactNode
+  details?: ReactNode
   doc: RecordInfo
   now: PlayerView
   back: () => void
@@ -32,7 +35,7 @@ type Props = {
   continuous: boolean
   font: number
 }
-export function Reader({ doc, now, back, action, font, continuous }: Props) {
+export function Reader({ ring, details, doc, now, back, action, font, continuous }: Props) {
   const [pdf, setPdf] = useState(doc.kind === 'PDF')
   const [page, setPage] = useState(doc.parts[doc.pos]?.page || 1)
   const [target, setTarget] = useState({ page, focus: true })
@@ -98,6 +101,7 @@ export function Reader({ doc, now, back, action, font, continuous }: Props) {
           <span>Library</span>
         </button>
         <strong>{doc.title}</strong>
+        {ring}
         <div className="controls">
           <IconButton label="Find in document" active={find} onClick={() => setFind(!find)}>
             <Search />
@@ -121,6 +125,7 @@ export function Reader({ doc, now, back, action, font, continuous }: Props) {
           </IconButton>
         </div>
       </header>
+      {details}
       {find && (
         <div className="find-bar controls">
           <input
@@ -297,7 +302,7 @@ export function Reader({ doc, now, back, action, font, continuous }: Props) {
         <div className="status-line">
           <span>
             {now.status === 'loading'
-              ? 'Preparing audio…'
+              ? 'Buffering ' + (index + 1) + ' of ' + doc.parts.length
               : 'Sentence ' + (index + 1) + ' of ' + doc.parts.length}
           </span>
           <b>·</b>
@@ -307,10 +312,16 @@ export function Reader({ doc, now, back, action, font, continuous }: Props) {
               'Audio options'
             ) : (
               <>
-                <span>Prepare audio</span> <span aria-hidden="true">for lock</span>
+                <span>Prepare audio</span>
               </>
             )}
           </button>
+          {!doc.starter && (
+            <button className="mac-action" onClick={() => action('mac')}>
+              <Monitor />
+              Process on Mac
+            </button>
+          )}
         </div>
       </footer>
     </section>

@@ -1,5 +1,70 @@
 # Doc Narrator Web verification
 
+## Live narration, recording recovery and Mac handoff
+
+The private HTTPS host served build `b0629c338c2c8763`. Settings displays the first eight characters. The published manifest matched the local build. The following commands ran from the web project. The origin variable points to the private Mac host. Pairing codes were read inside the tests.
+
+```sh
+npm run check
+node_modules/.bin/vite build --outDir .release >/tmp/dn-live-build.log 2>&1
+node scripts/offline.mjs .release
+mv dist .private/before-queue-bba6fa30 && mv .release dist && /usr/bin/python3 scripts/background.py publish
+curl -fsS "$NARRATOR_ORIGIN/release.json" |cmp - dist/release.json
+curl -fsS "$NARRATOR_ORIGIN/api/narration"
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --workers=2 --grep-invert 'Mac job|on-device preparation' --reporter=line --output=/tmp/dn-release > /tmp/dn-release.log 2>&1
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --grep 'Mac job|on-device preparation' --reporter=line --output=/tmp/dn-release-mac > /tmp/dn-release-mac.log 2>&1
+WEBKIT=1 RECORD=1 node tests/paper.mjs > /tmp/dn-paper-webkit.log 2>&1
+cmp test-results/SkyJEPA.mp3 Recordings/SkyJEPA.mp3
+afinfo test-results/SkyJEPA.mp3 | head -12
+git diff --check
+```
+
+All passed. The two Playwright runs reported `18 passed (1.6m)` and `4 passed (54.5s)`. The Mac accepts one job at a time, so the paired tests ran separately. The browser consoles logged failed network requests while offline. Both browsers installed real models, generated and played speech offline, and saved audio. The live test waited for three single-sentence jobs to enter the worker before tapping Play, then observed four media starts without another tap. This measures a prefetched queue. A cold start can take significantly longer.
+
+Both browsers reported `Offline resume 25 25` on the 151-sentence test. A separate 26-sentence test reloaded at sentence 25 and played the joined recording from the start and across the interruption through the ending. The tests used a repeated opening to reach sentence 25 quickly. Chromium canceled a resumed job and immediately reloaded. WebKit switched from phone preparation to the Mac, reloaded offline, and reconnected. Its log reported `Phone-to-Mac switch, offline reload and recording retrieval passed`. The exact trigger for the reported reset on a physical phone remains unknown.
+
+The paper run imported https://arxiv.org/pdf/2606.23444, chose Samantha under Process on Mac, reloaded while rendering and retrieved a 44,755,070-byte MP3. The output matched the previous export byte for byte. This was a timing and playback check. It did not review the full speech for pronunciation or scientific accuracy.
+
+```text
+elapsed 63.436 [ 'Audio saved. Play the recording before locking your phone.' ]
+Retained 603 timing mismatches 0 duration 4475.444671201814
+offline crossed page boundary 41 Sentence 42 of 1374
+Audio options
+Process on Mac
+Finished after conclusion 1:14:35
+1:14:35
+```
+
+### Installed iPhone Simulator app
+
+The iPhone 17 Pro simulator used the same distribution via loopback. It retained the paper, local voice and Midnight selection through [approved update and settings](docs/iphone-live-themes.png). I started local preparation and live speech together on SkyJEPA. The [expanded progress](docs/iphone-live-expanded.png) showed when live playback took priority. Tapping the circle minimized it and [playback advanced from sentence seven to eight](docs/iphone-live-reader.png). I paused and saw preparation advance to sentence two, then canceled. A separate five-sentence document used the loopback Mac Kokoro service. I locked on [Mac started](docs/iphone-live-progress.png) and saw Audio saved on return. I played from sentence one and locked again. The [lock screen reached seven seconds](docs/iphone-live-lock.png) and the [reader finished on sentence five](docs/iphone-live-finished.png). Physical iPhone behavior and continuous background phone synthesis remain unverified.
+
+```sh
+xcrun simctl bootstatus 62ADEB08-D716-4CAB-8856-682AA0FBB594 -b
+PORT=4192 node scripts/serve.mjs
+cd /tmp/dn-sign.jCw5IQ
+./ui/axe tap -x 247 -y 324 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 284 -y 174 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 266 -y 90 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+for point in '352 140' '191 822'; do set -- $point; ./ui/axe tap -x "$1" -y "$2" --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594; done
+./ui/axe swipe --start-x 199 --start-y 754 --end-x 211 --end-y 227 --duration 0.4 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+for point in '201 742' '201 770' '185 90'; do set -- $point; ./ui/axe tap -x "$1" -y "$2" --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594; done
+./ui/axe tap -x 185 -y 90 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+for point in '200 771' '185 90'; do set -- $point; ./ui/axe tap -x "$1" -y "$2" --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594; done
+for point in '362 166' '18 90'; do set -- $point; ./ui/axe tap -x "$1" -y "$2" --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594; done
+for point in '150 451' '312 820' '202 604'; do set -- $point; ./ui/axe tap -x "$1" -y "$2" --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594; done
+./ui/axe button lock --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button home --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 199 --start-y 869 --end-x 200 --end-y 225 --duration 0.25 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 201 -y 770 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button lock --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button home --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 199 --start-y 869 --end-x 200 --end-y 225 --duration 0.25 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+xcrun simctl shutdown 62ADEB08-D716-4CAB-8856-682AA0FBB594
+```
+
+Earlier runs exposed two failures. The plain development server lacked the compiled Samantha helper. The private deployment exposed it and passed the voice selection and rendering tests. In an intermediate release Chromium could reload after Cancel before the draft deletion committed. The progress control now stays until the transaction completes. Both the cancellation test and the complete follow-up runs passed. The sample regeneration helper was updated for the new audio API. Regenerating the bundled samples was not tested.
+
 ## Installer download for earlier versions
 
 The original green build's service worker sends navigations to the library except for downloads under `/models/`. The additional shortcut address there serves the identical signed file. It is excluded from the app cache, so existing users can reach it before upgrading. The original cached copy is still used by the library's offline install button.

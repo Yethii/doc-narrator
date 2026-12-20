@@ -61,6 +61,66 @@
   --on: #000;
   --highlight: #414141;
 }
+:root[data-theme='Graphite'] {
+  color-scheme: dark;
+  --bg: #1b1c20;
+  --panel: #24252b;
+  --side: #17181c;
+  --soft: #31333b;
+  --border: #444750;
+  --ink: #f1f2f7;
+  --muted: #b7bac6;
+  --accent: #d5d9e6;
+  --light: #383a44;
+  --deep: #eef0ff;
+  --on: #171820;
+  --highlight: #484b58;
+}
+:root[data-theme='Midnight'] {
+  color-scheme: dark;
+  --bg: #0c1223;
+  --panel: #111b33;
+  --side: #090f20;
+  --soft: #1a2747;
+  --border: #304064;
+  --ink: #e7ecff;
+  --muted: #acbadf;
+  --accent: #a1bdff;
+  --light: #203563;
+  --deep: #c0d2ff;
+  --on: #0b142b;
+  --highlight: #2e477d;
+}
+:root[data-theme='Ember'] {
+  color-scheme: dark;
+  --bg: #1a120f;
+  --panel: #251b16;
+  --side: #140f0c;
+  --soft: #34251d;
+  --border: #54382a;
+  --ink: #ffe9d4;
+  --muted: #ceb19c;
+  --accent: #ffb57e;
+  --light: #4d2c1c;
+  --deep: #ffceaa;
+  --on: #291408;
+  --highlight: #613820;
+}
+:root[data-theme='Plum'] {
+  color-scheme: dark;
+  --bg: #1a1020;
+  --panel: #25172d;
+  --side: #130d17;
+  --soft: #36203f;
+  --border: #50315b;
+  --ink: #f8eaff;
+  --muted: #cbafda;
+  --accent: #e3afff;
+  --light: #43264e;
+  --deep: #edc7ff;
+  --on: #231229;
+  --highlight: #5a3465;
+}
 @media (prefers-color-scheme: dark) {
   :root[data-theme='Auto'] {
     color-scheme: dark;
@@ -754,8 +814,7 @@ textarea::placeholder {
   color: var(--muted);
 }
 .mini,
-.toast,
-.prep {
+.toast {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -801,17 +860,88 @@ textarea::placeholder {
   transform: translateX(-50%);
 }
 .prep {
-  right: 22px;
-  top: max(82px, calc(env(safe-area-inset-top) + 65px));
-  bottom: auto;
-  font-size: 14px;
-  width: min(345px, calc(100% - 32px));
-  gap: 14px;
-  z-index: 7;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
-.prep small {
+.prep svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.prep circle {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 3;
+}
+.prep circle + circle {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s;
+}
+.prep-details {
+  flex: none;
+  gap: 12px;
+  padding: 9px max(18px, 3.5vw);
+  font-size: 13px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.prep-details .grow {
+  text-align: left;
+}
+.prep-details small {
   display: block;
-  margin-top: 4px;
+  color: var(--muted);
+  margin: 2px 0;
+}
+.prep-details progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+}
+.library-progress {
+  margin-bottom: 12px;
+  gap: 8px;
+}
+.library-progress .prep-details {
+  flex: 1;
+  padding: 6px 8px;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.theme-grid button {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.theme-grid button[aria-pressed='true'] {
+  background: var(--light);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.theme-grid span {
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--muted);
 }
 @media (hover: hover) {
   .icon-btn:hover,
@@ -1385,7 +1515,14 @@ progress::-webkit-progress-value {
   color: var(--muted);
   font-weight: 560;
 }
+.status-line .mac-action {
+  background: var(--light);
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-weight: 760;
+}
 .status-line button {
+  min-height: 32px;
   white-space: nowrap;
   color: var(--accent);
   display: flex;
@@ -1869,8 +2006,8 @@ progress::-webkit-progress-value {
     height: 40px;
     width: 40px;
   }
-  .status-line {
-    display: none;
+  .status-line button {
+    min-height: 24px;
   }
   .prose {
     padding-top: 12px;
@@ -1983,7 +2120,13 @@ progress::-webkit-progress-value {
   left: 50%;
   top: 50%;
 }
-:root[data-theme='Dark'][data-night-pdf='on'] {
+:root:is(
+    [data-theme='Dark'],
+    [data-theme='Graphite'],
+    [data-theme='Ember'],
+    [data-theme='Midnight'],
+    [data-theme='Plum']
+  )[data-night-pdf='on'] {
   --pdf-filter: invert(1) grayscale(1);
   --pdf-blend: screen;
 }
@@ -2119,5 +2262,30 @@ progress::-webkit-progress-value {
 @media (max-width: 380px) {
   .share-tools svg {
     display: none;
+  }
+}
+
+@media (max-width: 490px) {
+  .status-line {
+    gap: 10px;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .status-line > b,
+  .status-line button svg {
+    display: none;
+  }
+  .status-line .mac-action {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 365px) {
+  .status-line {
+    font-size: 11px;
+    gap: 6px;
+    row-gap: 0;
+  }
+  .theme-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
 }

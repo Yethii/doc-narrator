@@ -29,25 +29,13 @@ async function init(report: (phase: string) => void) {
   })
   env.wasm.wasmBinary = undefined
 }
-type Job = { id: number; voice: string; lines: string[] }
-async function render({ id, voice, lines }: Job) {
-  await init((phase) => self.postMessage({ id, progress: 0, phase }))
-  self.postMessage({ id, progress: 0, phase: 'Preparing pronunciation' })
-  const result = await renderAudio(network!, Tensor, speakers.get(voice)!, voice, lines, (completed) => {
-    self.postMessage({
-      id,
-      progress: completed / lines.length,
-      phase:
-        completed === lines.length
-          ? 'Finishing MP3'
-          : 'Sentence ' + (completed + 1) + ' of ' + lines.length,
-    })
-  })
-  self.postMessage({ id, result })
+type Job = { voice: string; lines: string[] }
+async function render({ voice, lines }: Job) {
+  const heartbeat = () => self.postMessage({ progress: true })
+  await init(heartbeat)
+  const result = await renderAudio(network!, Tensor, speakers.get(voice)!, voice, lines, heartbeat)
+  self.postMessage({ result })
 }
-let tail = Promise.resolve()
 self.onmessage = ({ data }: MessageEvent<Job>) => {
-  tail = tail
-    .then(() => render(data))
-    .catch((error) => self.postMessage({ id: data.id, error: message(error) }))
+  render(data).catch((error) => self.postMessage({ error: message(error) }))
 }

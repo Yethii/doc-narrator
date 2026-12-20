@@ -48,7 +48,7 @@ try {
   }
   if (process.env.RECORD) {
     await p.getByLabel('Page', { exact: true }).selectOption('1')
-    await tap('Prepare audio')
+    await tap('Process on Mac')
     await p
       .getByLabel('Code from Show Mac Code.command')
       .fill(
@@ -71,9 +71,10 @@ try {
     await p.waitForFunction(() => !!localStorage.getItem('macRecording'))
     await p.reload()
     await p.locator('.prep').waitFor()
+    await tap('Show audio progress')
     let n = 0
     while ((await p.locator('.prep').count()) && n < 360) {
-      if (n++ % 2 === 0) console.log(await p.locator('.prep').innerText())
+      if (n++ % 2 === 0) console.log(await p.locator('.prep-details').innerText())
       await p.waitForTimeout(1500)
     }
     console.log('elapsed', (Date.now() - started) / 1000, await p.locator('.toast').allTextContents())

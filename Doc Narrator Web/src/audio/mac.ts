@@ -2,18 +2,18 @@ import type { RecordInfo, Track } from '../data/store'
 
 const endpoint = '/api/narration'
 const key = 'macRecording'
-type Pending = { docId: string; id: string; voice: string }
+type Pending = { docId: string; id: string; voice: string; completed?: number }
 const allowed =
   location.hostname === '127.0.0.1' ||
   (location.protocol === 'https:' && location.hostname.endsWith('.ts.net') && location.port === '9443')
 
 export async function findMac() {
-  if (!allowed || navigator.onLine === false) return
+  if (!allowed) return
   try {
     const response = await fetch(endpoint, {
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(10000),
     })
     if (!response.ok) return
     const data = await response.json()
@@ -63,6 +63,7 @@ export async function onMac(
   signal: AbortSignal,
   report: (fraction: number, stage: string) => void,
   resume?: Pending,
+  accepted?: () => void,
 ): Promise<Track> {
   const id = resume?.id || crypto.randomUUID()
   if (!resume) {
@@ -77,11 +78,19 @@ export async function onMac(
       throw Error('Could not start. Check the Mac and Tailscale connection.')
     }
   }
-  let fraction = 0
+  if (!resume) accepted?.()
+  let high = resume?.completed || 0
+  let fraction = high / doc.parts.length
+  report(fraction, 'Mac · Processing in background')
   while (!signal.aborted) {
     try {
       const { completed, track } = await (await request(id, 'status', {}, signal)).json()
-      fraction = Math.min(1, completed / doc.parts.length)
+      signal.throwIfAborted()
+      if (completed > high) {
+        high = completed
+        localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id, completed: high }))
+      }
+      fraction = Math.min(1, high / doc.parts.length)
       if (track) {
         report(1, 'Saving MP3 from Mac')
         const blob = await (await request(id, 'audio', {}, signal)).blob()
@@ -91,8 +100,8 @@ export async function onMac(
       }
       report(
         fraction,
-        completed
-          ? 'Mac · ' + completed + ' of ' + doc.parts.length + ' sentences'
+        high
+          ? 'Mac · ' + high + ' of ' + doc.parts.length + ' sentences'
           : 'Mac · Starting voice engine',
       )
     } catch (e) {

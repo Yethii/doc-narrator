@@ -206,9 +206,21 @@ export async function libraryDocs() {
 
 export async function saveDoc(doc: RecordInfo) {
   const tx = (await db).transaction('docs', 'readwrite')
-  const writes = [tx.store.put(doc, doc.id), tx.done]
-  tx.commit?.()
-  await Promise.all(writes)
+  // A playback position written while a new recording commits must not
+  // restore stale track metadata from the in-memory reader.
+  const saved = await tx.store.get(doc.id)
+  if (saved)
+    await tx.store.put(
+      {
+        ...doc,
+        audioVoice: saved.audioVoice,
+        audioBytes: saved.audioBytes,
+        duration: saved.duration,
+        offset: doc.audioVoice === saved.audioVoice ? doc.offset : undefined,
+      },
+      doc.id,
+    )
+  await tx.done
 }
 
 export type Imported = { doc: RecordInfo; source?: Blob }
@@ -233,8 +245,15 @@ export async function saveImports(items: Imported[]) {
   tx.commit?.()
   await Promise.all(writes)
 }
+export const draftKey = 'localRecording-v1'
+export const draftRange = () => IDBKeyRange.bound(draftKey + '/', draftKey + '/\uffff')
 export async function dropDoc(id: string) {
-  const tx = (await db).transaction(['docs', 'tracks', 'originals'], 'readwrite')
+  const tx = (await db).transaction(['docs', 'tracks', 'originals', 'chunks', 'meta'], 'readwrite')
+  const raw = await tx.objectStore('meta').get(draftKey)
+  if (raw && JSON.parse(raw).docId === id) {
+    await tx.objectStore('meta').delete(draftKey)
+    await tx.objectStore('chunks').delete(draftRange())
+  }
   await Promise.all([
     tx.objectStore('docs').delete(id),
     tx.objectStore('tracks').delete(id),
@@ -261,10 +280,17 @@ export function progressOf(d: RecordInfo) {
 export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
-export async function addTrack(id: string, track: Track | null) {
+export async function addTrack(id: string, track: Track | null, signal?: AbortSignal) {
   const bytes = track ? await track.blob.arrayBuffer() : null
-  const tx = (await db).transaction(['docs', 'tracks'], 'readwrite')
+  const database = await db
+  signal?.throwIfAborted()
+  const tx = database.transaction(['docs', 'tracks', 'meta', 'chunks'], 'readwrite')
   const docs = tx.objectStore('docs')
+  const draft = await tx.objectStore('meta').get(draftKey)
+  if (track && draft && JSON.parse(draft).docId === id) {
+    await tx.objectStore('meta').delete(draftKey)
+    await tx.objectStore('chunks').delete(draftRange())
+  }
   const doc = await docs.get(id)
   if (!doc) throw Error('The document was removed.')
   if (track && bytes)

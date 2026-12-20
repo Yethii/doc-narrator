@@ -40,7 +40,8 @@ import { seed } from './data/samples'
 import { player } from './audio/player'
 import { onMac, pendingMac, clearMac } from './audio/mac'
 import { recordingLines, isPaper } from './audio/paper'
-import { Synth } from './audio/voice'
+import { synth } from './audio/voice'
+import { discardDraft, pendingLocal, localRecording } from './audio/local'
 type Modal = ReaderAction | 'add' | 'models' | ''
 const links = [
   ['Library', LibraryBig],
@@ -69,6 +70,8 @@ export default function App() {
   const [font, setFont] = useState(Number(localStorage.getItem('size')) || 21)
   const [notification, notify] = useState('')
   const [prep, setPrep] = useState<Prep>()
+  const [expanded, setExpanded] = useState(false)
+  const running = useRef<{ id: string; remote: boolean; controller: AbortController } | null>(null)
   const [until, setUntil] = useState(0)
   const now = useSyncExternalStore(player.listen, player.get)
   const doc = docs.find((d) => d.id === reader)
@@ -157,6 +160,13 @@ export default function App() {
         const item = latest.current.find((d) => d.id === job.docId)
         if (item) void prepare(item, job.voice, '', job)
         else clearMac(job.id)
+      } else if (voice) {
+        const draft = await pendingLocal()
+        if (draft) {
+          const item = latest.current.find((d) => d.id === draft.docId)
+          if (item) void prepare(item, draft.voice, undefined, undefined, draft.paper, draft.next)
+          else void discardDraft(draft.docId)
+        }
       }
       setLoaded(true)
     }
@@ -262,50 +272,55 @@ export default function App() {
   function packChanged(p: Pack, value: boolean) {
     setPacks((prev) => ({ ...prev, [p]: value }))
     if (p === 'voice') {
-      if (!value && !prep?.remote) prep?.cancel()
+      if (!value) {
+        if (!prep?.remote) prep?.cancel()
+        synth.stop()
+      }
       player.setVoice(value ? 'af_heart' : 'system')
     }
   }
-  useEffect(() => {
-    const standalone =
-      matchMedia('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone
-    if (!standalone || !navigator.maxTouchPoints) return
-    player.prepareForLock = (d, voice) => {
-      if (prep) {
-        notify('A recording is already in progress.')
-        return
-      }
-      void prepare(d, voice, undefined, undefined, true)
-    }
-    return () => {
-      player.prepareForLock = undefined
-    }
-  })
   async function prepare(
     d: RecordInfo,
     voice: string,
     pin?: string,
     resume?: ReturnType<typeof pendingMac>,
-    autoplay = false,
     paper = isPaper(d) && localStorage.getItem('paperNarration') !== 'off',
+    next = 0,
   ) {
-    if (prep) return
-    close()
-    player.pause()
-    player.releaseVoice()
     const remote = pin !== undefined
-    const engine = new Synth()
+    const prior = running.current
+    if (prior) {
+      if (!remote || prior.remote || prior.id !== d.id) return
+      prior.controller.abort()
+    }
     const controller = new AbortController()
+    running.current = { id: d.id, remote, controller }
     const signal = controller.signal
+    close()
+    setExpanded(false)
     const started = Date.now()
     let finished = false,
       lock: WakeLockSentinel | undefined
-    const cancel = () => {
+    const clearProgress = () => {
+      if (running.current?.controller === controller) {
+        running.current = null
+        setPrep(undefined)
+      }
+    }
+    const cancel = async () => {
+      if (signal.aborted) return
       controller.abort()
-      engine.close()
       const job = pendingMac()
       if (remote && job?.docId === d.id) clearMac(job.id)
+      // A page reload can abort an outstanding IndexedDB deletion. Leave
+      // progress visible until the transaction commits.
+      try {
+        await discardDraft(d.id)
+      } catch (e) {
+        notify('Could not discard the unfinished recording. ' + message(e))
+      } finally {
+        clearProgress()
+      }
     }
     const report = (done: number, stage: string) => {
       if (!signal.aborted)
@@ -318,50 +333,60 @@ export default function App() {
           cancel,
         })
     }
-    report(0, remote ? 'Connecting to Mac' : 'Starting voice worker')
-    const timer = setInterval(
-      () => setPrep((p) => p && { ...p, elapsed: Math.floor((Date.now() - started) / 1000) }),
-      1000,
+    report(
+      (resume?.completed || next) / d.parts.length,
+      remote ? 'Connecting to Mac' : next ? 'Resuming recording' : 'Starting voice worker',
     )
-    if (!remote)
+    const timer = setInterval(() => {
+      if (!signal.aborted)
+        setPrep((p) => p && { ...p, elapsed: Math.floor((Date.now() - started) / 1000) })
+    }, 1000)
+    const stayAwake = () => {
+      if (remote || document.hidden || (lock && !lock.released)) return
       void navigator.wakeLock
         ?.request('screen')
         .then((value) => {
-          if (finished) void value.release()
+          if (finished || signal.aborted) void value.release()
           else lock = value
         })
         .catch(() => {})
+    }
+    stayAwake()
+    document.addEventListener('visibilitychange', stayAwake)
     try {
       const lines = recordingLines(d, paper)
       const track = remote
-        ? await onMac(d, lines, voice, pin, signal, report, resume)
-        : await engine.speak(voice, lines, report)
+        ? await onMac(d, lines, voice, pin, signal, report, resume, () =>
+            notify('Mac started. You can lock your phone.'),
+          )
+        : await localRecording(d, lines, voice, paper, signal, report)
       if (signal.aborted) return
       report(1, 'Saving audio')
-      const changes = await addTrack(d.id, track)
+      const changes = await addTrack(d.id, track, signal)
       const job = pendingMac()
       if (remote && job?.docId === d.id) clearMac(job.id)
       if (signal.aborted) return
       patch(d.id, changes, false)
-      if (player.get().id === d.id)
-        await player.select(
-          latest.current.find((x) => x.id === d.id)!,
-          autoplay,
-          true,
-        )
-      notify(
-        autoplay && player.get().status === 'playing' && player.get().id === d.id
-          ? 'Audio saved. You can lock the screen.'
-          : 'Audio saved. Press Play before locking your phone.',
-      )
+      const saved = latest.current.find((x) => x.id === d.id)
+      if (saved && player.get().id === d.id) player.recorded(saved, track)
+      notify('Audio saved. Play the recording before locking your phone.')
     } catch (e) {
-      if (!signal.aborted) notify('Could not prepare audio. ' + message(e))
+      if (!signal.aborted) {
+        notify('Could not prepare audio. ' + message(e))
+        if (remote && !pendingMac()) {
+          const draft = await pendingLocal()
+          if (draft && draft.docId === d.id && !signal.aborted) {
+            running.current = null
+            void prepare(d, draft.voice, undefined, undefined, draft.paper, draft.next)
+          }
+        }
+      }
     } finally {
       finished = true
       clearInterval(timer)
-      engine.close()
+      document.removeEventListener('visibilitychange', stayAwake)
       void lock?.release()
-      setPrep(undefined)
+      if (!signal.aborted) clearProgress()
     }
   }
   async function deleteTrack(d: RecordInfo) {
@@ -393,6 +418,50 @@ export default function App() {
         <Busy />
       </main>
     )
+  const waiting = prep && !prep.remote && synth.recordingQueued
+  const percent = prep && prep.done > 0 && prep.done < 0.01 ? '<1' : Math.floor((prep?.done || 0) * 100)
+  const ring = prep && (
+    <button
+      className="prep"
+      aria-label={expanded ? 'Minimize audio progress' : 'Show audio progress'}
+      title={prep.stage + (waiting ? ' · Waiting for live audio' : '')}
+      aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+    >
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="15" />
+        <circle
+          cx="18"
+          cy="18"
+          r="15"
+          pathLength="100"
+          strokeDasharray={Math.max(2, prep.done * 100) + ' 100'}
+        />
+      </svg>
+      <span>{prep.done ? percent + '%' : prep.remote ? 'Mac' : '…'}</span>
+    </button>
+  )
+  const details = prep && expanded && (
+    <div className="prep-details controls">
+      <button className="grow" onClick={() => setExpanded(false)}>
+        <b>{prep.stage}</b>
+        {waiting && (
+          <small>
+            {now.status === 'paused'
+              ? 'Finishing the current voice request…'
+              : 'Live audio first. Pause playback to prioritize recording.'}
+          </small>
+        )}
+        <small>
+          {percent}% · {prep.elapsed}s · {prep.remote ? 'Keep Mac on' : 'Keep app open'}
+        </small>
+        <progress value={prep.done || undefined} max={1} />
+      </button>
+      <IconButton label="Cancel preparation" onClick={prep.cancel}>
+        <X />
+      </IconButton>
+    </div>
+  )
   return (
     <div className={'app ' + (doc ? 'reading' : '') + (panel ? ' nav-open' : '')}>
       {!doc && (
@@ -454,6 +523,12 @@ export default function App() {
             </div>
           </aside>
           <main className="home">
+            {prep && (
+              <div className="line library-progress">
+                {ring}
+                {details}
+              </div>
+            )}
             <Library
               key={section}
               docs={docs}
@@ -495,6 +570,8 @@ export default function App() {
       {doc && (
         <Reader
           key={doc.id}
+          ring={ring}
+          details={details}
           doc={doc}
           now={now}
           back={back}
@@ -502,24 +579,6 @@ export default function App() {
           font={font}
           action={(a) => show(a)}
         />
-      )}
-      {prep && (
-        <div className="prep controls">
-          <Busy />
-          <div className="grow">
-            <b>{prep.stage}</b>
-            <small>
-              {prep.done > 0 && prep.done < 1
-                ? (prep.done < 0.01 ? '<1' : Math.floor(prep.done * 100)) + '% · '
-                : ''}
-              {prep.elapsed}s · {prep.remote ? 'Keep Mac on' : 'Keep app open'}
-            </small>
-            <progress value={prep.done || undefined} max={1} />
-          </div>
-          <IconButton label="Cancel preparation" onClick={prep.cancel}>
-            <X />
-          </IconButton>
-        </div>
       )}
       {(update.installing || (update.show && !modal && !panel && !prep && now.status === 'paused')) && (
         <Updates update={update} busy={false} />
@@ -576,14 +635,15 @@ export default function App() {
               patch={(p) => patch(subject.id, p)}
             />
           )}
-          {modal === 'audio' && (
+          {(modal === 'audio' || modal === 'mac') && (
             <AudioOptions
+              macOnly={modal === 'mac'}
               doc={subject}
               close={close}
               prep={prep}
               installed={packs.voice}
               models={() => show('models')}
-              prepare={(voice, pin, paper) => prepare(subject, voice, pin, undefined, false, paper)}
+              prepare={(voice, pin, paper) => prepare(subject, voice, pin, undefined, paper)}
               remove={() => deleteTrack(subject)}
             />
           )}

@@ -29,23 +29,47 @@ test('actual local models, fresh offline reload, MP3, chat and summary', async (
   await button(p, 'Add document').tap()
   await button(p, 'Paste text').tap()
   await p.getByPlaceholder('Untitled document').fill('Canal log')
-  await p.locator('textarea').fill('The boat was green. It carried three apples.')
-  await button(p, 'Add to library').tap()
+  await p
+    .locator('textarea')
+    .fill('The boat was green. It carried three apples. The sun was setting. The boat came home.')
   await p.evaluate(() => {
-    const starts: string[] = []
-    Object.assign(window, { starts })
+    const starts: number[] = [],
+      jobs: string[][] = []
+    const initial = performance.now()
+    Object.assign(window, { starts, jobs })
+    const send = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (data, ...args: unknown[]) {
+      if (data.lines) jobs.push(data.lines)
+      Reflect.apply(send, this, [data, ...args])
+    }
     const play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function () {
-      starts.push(this.src)
+      starts.push(
+        performance.now() - ((window as Window & { playTapped?: number }).playTapped || initial),
+      )
       return play.call(this)
     }
   })
+  await button(p, 'Add to library').tap()
+  await p.waitForFunction(() => (window as Window & { jobs?: string[][] }).jobs?.length === 3)
+  await p.evaluate(() => Object.assign(window, { playTapped: performance.now() }) && true)
   await button(p, 'Play').tap()
   await expect(p.locator('.status-line')).toContainText('Sentence 2', { timeout: 45000 })
+  await expect(p.locator('.status-line')).toContainText('Sentence 4')
   await expect(button(p, 'Play')).toBeVisible()
-  expect(await p.evaluate(() => (window as Window & { starts?: string[] }).starts)).toHaveLength(1)
-  await button(p, 'Previous sentence').tap()
-  console.log('Two live sentences played offline')
+  const result = await p.evaluate(() => {
+    const w = window as Window & { starts?: number[]; jobs?: string[][] }
+    return { starts: w.starts, jobs: w.jobs }
+  })
+  expect(result.jobs).toEqual([
+    ['The boat was green.'],
+    ['It carried three apples.'],
+    ['The sun was setting.'],
+    ['The boat came home.'],
+  ])
+  expect(result.starts).toHaveLength(4)
+  for (let i = 0; i < 3; i++) await button(p, 'Previous sentence').tap()
+  console.log('Four live sentences played offline. Media play calls (ms)', result.starts)
   await button(p, 'Prepare audio').tap()
   await p.getByRole('dialog').getByRole('button', { name: 'Prepare audio', exact: true }).tap()
   await expect(p.locator('.toast')).toContainText('Audio saved', { timeout: 75000 })
