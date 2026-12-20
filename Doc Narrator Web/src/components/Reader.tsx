@@ -303,7 +303,13 @@ export function Reader({ doc, now, back, action, font, continuous }: Props) {
           <b>·</b>
           <button onClick={() => action('audio')}>
             <ListMusic />
-            {doc.audioVoice ? 'Audio options' : 'Prepare audio'}
+            {doc.audioVoice ? (
+              'Audio options'
+            ) : (
+              <>
+                <span>Prepare audio</span> <span aria-hidden="true">for lock</span>
+              </>
+            )}
           </button>
         </div>
       </footer>

@@ -13,6 +13,7 @@ import {
   Play,
   CloudOff,
 } from 'lucide-react'
+import { Updates, useUpdates } from './components/Updates'
 import { Brand, Busy, IconButton, Cover } from './components/Common'
 import { Library, type Section } from './components/Library'
 import { Importer } from './components/Importer'
@@ -38,6 +39,7 @@ import { receiveShare } from './data/share'
 import { seed } from './data/samples'
 import { player } from './audio/player'
 import { onMac, pendingMac, clearMac } from './audio/mac'
+import { recordingLines, isPaper } from './audio/paper'
 import { Synth } from './audio/voice'
 type Modal = ReaderAction | 'add' | 'models' | ''
 const links = [
@@ -53,6 +55,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false),
     [fatal, setFatal] = useState('')
   const [offline, setOffline] = useState('Saving app offline…')
+  const update = useUpdates(offline === 'Offline ready')
   const [section, setSection] = useState<Section>('Library')
   const [reader, setReader] = useState('')
   const [panel, setPanel] = useState(false)
@@ -263,11 +266,29 @@ export default function App() {
       player.setVoice(value ? 'af_heart' : 'system')
     }
   }
+  useEffect(() => {
+    const standalone =
+      matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone
+    if (!standalone || !navigator.maxTouchPoints) return
+    player.prepareForLock = (d, voice) => {
+      if (prep) {
+        notify('A recording is already in progress.')
+        return
+      }
+      void prepare(d, voice, undefined, undefined, true)
+    }
+    return () => {
+      player.prepareForLock = undefined
+    }
+  })
   async function prepare(
     d: RecordInfo,
     voice: string,
     pin?: string,
     resume?: ReturnType<typeof pendingMac>,
+    autoplay = false,
+    paper = isPaper(d) && localStorage.getItem('paperNarration') !== 'off',
   ) {
     if (prep) return
     close()
@@ -311,13 +332,10 @@ export default function App() {
         })
         .catch(() => {})
     try {
+      const lines = recordingLines(d, paper)
       const track = remote
-        ? await onMac(d, voice, pin, signal, report, resume)
-        : await engine.speak(
-            voice,
-            d.parts.map((p) => p.text),
-            report,
-          )
+        ? await onMac(d, lines, voice, pin, signal, report, resume)
+        : await engine.speak(voice, lines, report)
       if (signal.aborted) return
       report(1, 'Saving audio')
       const changes = await addTrack(d.id, track)
@@ -328,10 +346,14 @@ export default function App() {
       if (player.get().id === d.id)
         await player.select(
           latest.current.find((x) => x.id === d.id)!,
-          false,
+          autoplay,
           true,
         )
-      notify('Audio saved. Press Play before locking your phone.')
+      notify(
+        autoplay && player.get().status === 'playing' && player.get().id === d.id
+          ? 'Audio saved. You can lock the screen.'
+          : 'Audio saved. Press Play before locking your phone.',
+      )
     } catch (e) {
       if (!signal.aborted) notify('Could not prepare audio. ' + message(e))
     } finally {
@@ -499,6 +521,9 @@ export default function App() {
           </IconButton>
         </div>
       )}
+      {(update.installing || (update.show && !modal && !panel && !prep && now.status === 'paused')) && (
+        <Updates update={update} busy={false} />
+      )}
       {modal === 'add' && <Importer close={close} done={add} />}
       {modal === 'models' && (
         <Models close={close} installed={packs} offline={offline} changed={packChanged} />
@@ -517,6 +542,7 @@ export default function App() {
           setContinuous={setContinuous}
           nightPDF={nightPDF}
           setNightPDF={setNightPDF}
+          update={update}
           busy={!!prep || now.status !== 'paused'}
           offline={offline}
           models={() => show('models')}
@@ -557,7 +583,7 @@ export default function App() {
               prep={prep}
               installed={packs.voice}
               models={() => show('models')}
-              prepare={(voice, pin) => prepare(subject, voice, pin)}
+              prepare={(voice, pin, paper) => prepare(subject, voice, pin, undefined, false, paper)}
               remove={() => deleteTrack(subject)}
             />
           )}

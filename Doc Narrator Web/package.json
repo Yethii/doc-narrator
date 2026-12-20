@@ -7,6 +7,7 @@
     "dev": "node scripts/files.mjs dev && vite",
     "models": "node scripts/models.mjs",
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "postbuild": "if [ $(uname) = Darwin ]; then /usr/bin/python3 scripts/background.py publish; fi",
     "preview": "vite preview --host 127.0.0.1",
     "test": "playwright test",
     "start": "node scripts/serve.mjs",

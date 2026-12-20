@@ -10,10 +10,10 @@ Play a sample to try sentence highlighting. Choose **Add document** for your own
 
 ## Install on iPhone or iPad
 
-1. Connect the Mac and phone to the same Tailscale network. Run **Install on iPhone.command** on the Mac. This starts [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) on a temporary private HTTPS address using port 9443. Other devices allowed to reach this port on your private network can also access the static app and models while Serve is running. Your local library is outside the web server.
+1. Connect the Mac and phone to the same Tailscale network. If automatic hosting is installed, **Install on iPhone.command** just shows the address and pairing code. Otherwise it starts [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) on a temporary private HTTPS address using port 9443. Other devices allowed to reach this port on your private network can also access the static app and models while Serve is running. Your local library is outside the web server.
 2. Open the printed HTTPS link in Safari on your phone. Use **Share → Add to Home Screen**, enable **Open as Web App**, and tap **Add**. [Apple's installation guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) illustrates the controls.
 3. Open **Doc Narrator from its new Home Screen icon** while connected. Under the menu, wait for **Offline ready**. Install the optional packs in **Offline models** inside the Home Screen app. Allow about 550 MB of free space for both packs and the offline app, plus additional room for processing, documents and recordings.
-4. Open a document and test playback in Airplane Mode. Press Control-C in the phone installation window on the Mac when finished. The app can run offline until its website data is removed. Reconnect to the same address to reinstall, download another pack or update.
+4. Open a document and test playback in Airplane Mode. For a temporary session only, press Control-C in the phone installation window when finished. The app can run offline until its website data is removed. Reconnect to the same address to reinstall, download another pack or update.
 
 The Mac, the phone, Safari and the installed app can have separate storage. Install models and import files on each device where you want them. Keep original files and exported recordings. Clearing website data or browser storage eviction can remove the library.
 
@@ -21,7 +21,15 @@ An alternative installation uses the contents of the generated build folder on a
 
 ## Updating an existing Home Screen app
 
-Keep the existing icon. With Tailscale connected to the same Mac, open Doc Narrator while the Mac's private server is running. On older builds, leave the app open while it downloads the update, close Doc Narrator and any tabs for that address, then reopen it. **Settings → Check for updates → Update and reopen** does this from inside the new build. Updates keep the same library and installed models. Deleting the app or clearing its data can erase them.
+Keep the existing icon. Do not clear website data. Connect Tailscale and make sure the Mac is awake and signed in. If the library still has the old green interface, swipe Doc Narrator away in the app switcher. Launch it from the same icon, leave it open for the download, swipe it away again and reopen. The first launch of that old version can still show its cache. A Safari tab and an installed app can have separate libraries. The icon itself can stay green on iOS.
+
+After this migration the app checks on launch, on return, on reconnect and every five minutes while open. Approve **Update and reopen** on the phone or choose **Later**. The prompt waits while playback, preparation or a dialog is active. **Settings** shows the build identifier and the update control at the top. The app downloads only changed resources over the network, verifies the new files and switches its offline cache after the whole update is ready. The Mac does not need an open window.
+
+### Automatic hosting on this Mac
+
+The per-user login item `local.docnarrator.private` serves a copy from `~/Library/Application Support/Doc Narrator Web` at loopback port 4186. It starts Tailscale Serve on the existing private HTTPS port 9443 while signed in and connected. Anyone permitted to reach this port on your tailnet can get the app, signed installer and public models. Pairing is required for Mac narration. The app only keeps the Mac awake during a recording. This is independent of the desktop-only launcher on port 4185.
+
+`/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
 
 ## Reading PDFs
 
@@ -31,17 +39,23 @@ Dark appearance and continuous vertical scrolling are the defaults. This update 
 
 ## Preparing audio on a Mac
 
-1. Leave **Install on iPhone.command** running with Tailscale connected. Use the existing window if one is already serving the app. This launcher keeps the Mac awake while the server runs. Keep a laptop lid open.
+1. Keep the Mac awake with Tailscale connected. Automatic hosting starts at login. Without automatic hosting, leave **Install on iPhone.command** running.
 2. In the reader, choose **Prepare audio** and a Mac voice. If prompted, enter the eight digits from the Mac window or double-click **Show Mac Code.command** on that Mac. Select **Prepare on Mac**. A phone voice pack is optional for this path.
 3. Once the Mac accepts the job, you can switch apps or lock your phone. Reopen Doc Narrator while connected within an hour of completion to save the MP3. Wait for **Audio saved**. Press Play and then lock your screen. After saving, playback uses the device copy offline.
 
-The phone sends extracted text and the voice choice to your own Mac through the same private HTTPS address, only when you choose Mac preparation. Native ONNX Runtime runs Kokoro with the installed model files. The Mac holds one job at a time in memory. It discards the result when the app confirms saving, after cancellation reaches the Mac, or after an hour. Closing the server ends the job. If the phone is disconnected during cancellation, the Mac may finish and wait for expiry. The Mac accepts up to 15,000 sentences and 450,000 characters per job, subject to a 2 MB request limit. Restrict Tailscale access to trusted devices and keep the code private. The code lasts for that server session.
+The phone sends extracted text and the voice choice to your own Mac through the same private HTTPS address, only when you choose Mac preparation. On supported Macs the **Samantha · Fast Mac voice** option uses the installed US English voice through AVFoundation. It is initially selected for documents with 80 or more segments. Other voices use native ONNX Runtime with Kokoro. The Mac holds one job at a time in memory. It discards the result when the app confirms saving, after cancellation reaches the Mac, or after an hour. Closing the server ends the job. If the phone is disconnected during cancellation, the Mac may finish and wait for expiry. The Mac accepts up to 15,000 sentences and 450,000 characters per job, subject to a 2 MB request limit. Restrict Tailscale access to trusted devices and keep the code private. The code lasts for that server session.
 
 To keep everything on the phone, install Kokoro, select an on-device voice and tap **Prepare audio** in the voice panel. Keep the app in front. Progress shows startup, sentence count, elapsed time and saving. If the local worker stops reporting for 90 seconds while the app is active, the interface reports the stall. Live speech still needs the browser to advance between sentences. Use the saved recording for screen-off listening.
 
+In the installed touch app, Play with a Kokoro voice prepares and saves one continuous MP3 first. Keep the app open while it processes. If iOS blocks autoplay, tap Play again when ready. To start without waiting for a full recording choose **Play live instead** in the audio panel. Live speech groups short sentences, but the browser can still suspend it. System voices play live.
+
+## Research papers
+
+**Add document → Web link** accepts an HTTPS PDF link from a site allowing cross-origin access. You can also import a downloaded PDF offline. **Paper narration** in the audio panel is initially on for PDFs with an abstract or arXiv marker. It filters numeric citations, common graph and table fragments, some displayed equations and reference sections when preparing recordings. The document, reading view, highlights and saved original remain available. Detection uses text patterns and can miss fragments or skip meaningful content. Turn the option off and prepare again for unfiltered audio. The printed text may still have line breaks, awkward column transitions and imperfect mathematical notation.
+
 ## Send files from other apps
 
-**Once on iPhone** — Start the updated app while connected to the Mac. If you still see the old library, close all Doc Narrator windows and reopen it. Choose **iPhone setup → Download iPhone shortcut**, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
+**Once on iPhone** — Choose **Send to Doc Narrator → Install Share Sheet action** in the library, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
 
 **Each time** — In Files, Mail or another app, choose **Share → View More** and scroll down to **Send to Doc Narrator** in the [actions list](https://support.apple.com/guide/shortcuts/launch-a-shortcut-from-another-app-apd163eb9f95/ios). [WebKit still tracks support for Web Share Target](https://bugs.webkit.org/show_bug.cgi?id=194593). Allow copying if asked. Notifications are optional. Open Doc Narrator from the Home Screen, select **Paste shared file**, then **Paste** when prompted. Wait for the document or library to appear. Sharing alone puts files on the phone's clipboard. Pasting saves the copy. Use the same Home Screen installation each time.
 

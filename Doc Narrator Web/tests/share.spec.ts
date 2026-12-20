@@ -19,9 +19,9 @@ test('offline shortcut download, pasted selection, PDF reader, exact exports and
   await ready(p)
   await p.context().setOffline(true)
   await p.reload()
-  await button(p, 'iPhone setup').tap()
+  await button(p, 'Send to Doc Narrator').tap()
   const result = p.waitForEvent('download')
-  await p.getByText('Download iPhone shortcut').tap()
+  await p.getByText('Install Share Sheet action').tap()
   const installer = await result
   const fileName = 'Send to Doc Narrator.shortcut'
   expect(installer.suggestedFilename()).toBe(fileName)

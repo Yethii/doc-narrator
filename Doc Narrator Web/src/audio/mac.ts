@@ -17,7 +17,7 @@ export async function findMac() {
     })
     if (!response.ok) return
     const data = await response.json()
-    if (data.mac === true) return { pair: !!data.pair }
+    if (data.mac === true) return { pair: !!data.pair, fast: !!data.fast }
   } catch {
     /* Offline reading and on-device preparation stay available. */
   }
@@ -57,6 +57,7 @@ export function clearMac(id: string) {
 
 export async function onMac(
   doc: RecordInfo,
+  lines: string[],
   voice: string,
   pin: string,
   signal: AbortSignal,
@@ -67,13 +68,13 @@ export async function onMac(
   if (!resume) {
     report(0, 'Sending text to Mac')
     try {
-      await request(id, 'start', { voice, pin, lines: doc.parts.map((p) => p.text) }, signal)
+      await request(id, 'start', { voice, pin, lines }, signal)
       signal.throwIfAborted()
       localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id }))
     } catch (e) {
       if (e instanceof JobError) throw e
       clearMac(id)
-      throw Error('Could not start. Check the Mac window and Tailscale connection.')
+      throw Error('Could not start. Check the Mac and Tailscale connection.')
     }
   }
   let fraction = 0

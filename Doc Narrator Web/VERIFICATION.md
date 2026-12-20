@@ -1,5 +1,64 @@
 # Doc Narrator Web verification
 
+## Black reader, automatic hosting and paper narration
+
+Build `f1d244ed5d5f39a8` is served on this Mac's private Tailscale HTTPS origin. In the commands below `NARRATOR_ORIGIN` was set to that address, including port 9443. The code is obtained inside the test without printing it. The login item serves a local copy from Application Support on loopback port 4186. I confirmed that the 9443 proxy pointed there and that the other two existing private proxies retained their prior targets.
+
+```sh
+npm run check
+node_modules/.bin/vite build --outDir .release
+node scripts/offline.mjs .release
+mv dist .private/black-paper && mv .release dist
+/usr/bin/python3 scripts/background.py publish
+bash -n 'Install on iPhone.command'
+bash -n 'Disable automatic hosting.command'
+node --check scripts/private.mjs
+node --check scripts/fast-audio.mjs
+curl -fsS "$NARRATOR_ORIGIN/Send%20to%20Doc%20Narrator.shortcut" | cmp - 'public/Send to Doc Narrator.shortcut'
+curl -fsS "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --reporter=line --output=/tmp/dn-verified
+WEBKIT=1 RECORD=1 node tests/paper.mjs
+afinfo test-results/SkyJEPA.mp3
+```
+
+The private HTTPS responses matched the build and signed installer byte for byte. The simulator downloaded the installer from this address and opened it in Shortcuts with [Appears in Share Sheet and Add Shortcut](docs/iphone-shortcut-download.png). This simulator already had the action installed from earlier testing. I did not replace it. The earlier clipboard test is recorded below.
+
+The initial setup command was `/usr/bin/python3 scripts/background.py enable`. The original temporary Serve process relinquished 9443. The login item took it over. I tested a production `npm run build` automatic publish on the intermediate build. Re-registering the same job during development once returned Bootstrap failed 5. Retrying `launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/local.docnarrator.private.plist"` succeeded. I changed re-enabling to use kickstart for an unchanged configuration. That re-enable branch, disabling, a full Mac reboot and unattended login are unverified.
+
+### Home Screen migration and lock
+
+The simulator installed the archived green version with Safari's Add to Home Screen → Open as Web App. I added a five-sentence document and installed Kokoro in that app. On the first cold start with the new host it displayed green. A second cold start from the same icon opened black and kept the document and pack. On intermediate builds I reproduced a stale reader position on unlock and changed playback to resync with the media element. On the final upgrade, returning to the app showed the [approval prompt](docs/iphone-update.png). After approval [Settings](docs/iphone-black-settings.png) showed the final build, Dark, vertical scrolling and Check for updates. I tapped Play, locked on the first sentence, saw [0:08 on the lock screen](docs/iphone-black-lock.png), then saw [0:11 and sentence five](docs/iphone-black-finished.png) on return. I used Add document → Web link with the supplied arXiv PDF. One swipe in the original PDF reached [page 2 of 18](docs/iphone-black-scroll.png).
+
+The test used a temporary loopback server with its root switched across releases. Commands included
+
+```sh
+PORT=4192 WEB_ROOT=.private/legacy-web node scripts/serve.mjs
+xcrun simctl bootstatus 62ADEB08-D716-4CAB-8856-682AA0FBB594 -b
+xcrun simctl openurl 62ADEB08-D716-4CAB-8856-682AA0FBB594 http://127.0.0.1:4192/
+xcrun simctl terminate 62ADEB08-D716-4CAB-8856-682AA0FBB594 com.apple.webapp
+xcrun simctl openurl 62ADEB08-D716-4CAB-8856-682AA0FBB594 "$NARRATOR_ORIGIN/Send%20to%20Doc%20Narrator.shortcut"
+cd /tmp/dn-sign.jCw5IQ
+./ui/axe tap -x 279 -y 167 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 200 -y 783 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button lock --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button home --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 199 --start-y 869 --end-x 200 --end-y 225 --duration 0.25 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe type 'https://arxiv.org/pdf/2606.23444' --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 188 --start-y 652 --end-x 190 --end-y 310 --duration 0.54 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+```
+
+### End-to-end results
+
+The final client build passed type checking and offline build creation. Playwright reported `20 passed (2.6m)`. This includes two browsers exercising a deferred update, a deliberately incomplete release, offline reopen, successful approval and another offline reopen with the saved document. That test uses a separate local test server and two versions of the production page. Network errors were logged during offline tests. The installed packs ran offline, both live sentences used one media play call, and paired Kokoro preparation survived a reload. The optional Samantha renderer was corrected during this test cycle and exercised separately after the correction.
+
+The first Mac fast-voice test produced an incomplete recording of about 38 minutes. A diagnostic with `swiftc -O scripts/Speech.swift -o .private/speech` and `.private/speech </tmp/dn-100lines.json | python3 /tmp/dn-time.py` found alternating zero-length cues. Duplicate terminal callbacks advanced the sentence counter. Ignoring duplicate completion signals increased the first 100 segments from 393 to 779 seconds. The host now rejects missing audio for a spoken segment. An earlier Chromium test also timed out waiting for the hidden mobile saved-audio label. The updated test checks for its presence before exercising the visible export action.
+
+I recompiled and published the corrected Mac helper with `/usr/bin/python3 scripts/background.py publish`. The final `WEBKIT=1 RECORD=1 node tests/paper.mjs` run imported [the supplied SkyJEPA PDF](https://arxiv.org/pdf/2606.23444) through Web link, opened pages 1, 2, 5 and 9, selected the default fast Mac voice with paper narration enabled, submitted the paired job, reloaded the page while it ran and saved the result in 55.935 seconds including polling. This used WebKit on the same Mac over private HTTPS. It does not measure a physical phone transfer or phone-only synthesis.
+
+There were 18 pages, 1,374 source segments and 603 retained segments. All retained segments had positive durations and all intentionally skipped segments had zero duration. WebKit then reloaded offline, exported the MP3, played through the first page break to sentence 42 and sought to the last sentence of the conclusion. It finished at 1:14:35. `afinfo test-results/SkyJEPA.mp3` reported 44,755,070 audio bytes and 4475.507 seconds. `cmp test-results/SkyJEPA.mp3 Recordings/SkyJEPA.mp3` passed and `afclip Recordings/SkyJEPA.mp3` reported no clipped samples. The corrected recording stays on the Mac outside the served folder and Git.
+
+I did not listen through the entire recording, verify every pronunciation, run an uninterrupted 75-minute lock test, or access the user's physical phone. The paper filter can omit useful information and retain unwanted text. These tests establish cue coverage, sample playback and app state in the tested environments.
+
 ## Reader and narration release
 
 Build `6b971cceaf90cfdf` was served on the existing private Tailscale HTTPS address. The existing iPhone launcher was already forwarding to port 4185. The local server was restarted in paired mode at that port without changing the phone URL. New iPhone launcher sessions use an independent loopback listener at port 4186 and preserve the private HTTPS port 9443.

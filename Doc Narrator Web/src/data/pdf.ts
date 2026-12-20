@@ -126,6 +126,12 @@ export async function parsePDF(blob: Blob, title: string, update?: (s: string) =
       }
       finish()
     })
+    if (
+      /^\d{4}\.\d{4,5}(v\d+)?$/i.test(title) &&
+      parts[0]?.text.length > 15 &&
+      parts[0].text.length < 200
+    )
+      title = parts[0].text
     return makeDoc(title, 'PDF', parts, { pageCount: pdf.numPages, pageRatios })
   } finally {
     await pdf.loadingTask.destroy()

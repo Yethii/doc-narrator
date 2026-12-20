@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="Dark">
+<html data-build="__BUILD__" lang="en" data-theme="Dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#13201f" />
+    <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Doc Narrator" />
     <meta name="referrer" content="no-referrer" />
@@ -11,9 +11,7 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
-      const previous = localStorage.getItem('theme')
-      document.documentElement.dataset.theme = localStorage.getItem('appearance') ||
-        (previous && previous !== 'Light' ? previous : 'Dark')
+      document.documentElement.dataset.theme = localStorage.getItem('appearance') || 'Dark'
     </script>
     <title>Doc Narrator</title>
   </head>

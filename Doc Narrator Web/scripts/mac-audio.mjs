@@ -1,15 +1,25 @@
 import { randomInt } from 'node:crypto'
-import { fork } from 'node:child_process'
+import { binary } from './fast-audio.mjs'
+import { fork, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { chmodSync, lstatSync, unlinkSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
+function forkSleepGuard(pid) {
+  if (!pid) return
+  const awake = spawn('/usr/bin/caffeinate', ['-i', '-w', String(pid)], { stdio: 'ignore' })
+  awake.on('error', () => {})
+  return awake
+}
+
 export function macAudio(root, local) {
   const remote = process.env.NARRATOR_ORIGIN
   if (remote && !/^https:\/\/[a-z0-9.-]+\.ts\.net:9443$/.test(remote))
     throw Error('Invalid private HTTPS origin.')
+  const fast =
+    existsSync(binary) && spawnSync(binary, ['--check'], { input: '[]', timeout: 5000 }).status === 0
   const folder = join(root, 'models')
   let enabled = process.platform === 'darwin' && existsSync(join(folder, 'model_quantized.onnx'))
   try {
@@ -36,6 +46,10 @@ export function macAudio(root, local) {
       serialization: 'advanced',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     })
+    if (process.platform === 'darwin') {
+      const awake = forkSleepGuard(child.pid)
+      child.once('exit', () => awake?.kill())
+    }
     const job = { id, child, completed: 0, started: Date.now() }
     current = job
     expire(job, 120000)
@@ -72,7 +86,7 @@ export function macAudio(root, local) {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     if (!enabled) return json(404, { error: 'Mac narration unavailable.' })
-    if (req.method === 'GET') return json(200, { mac: true, pair: !!remote })
+    if (req.method === 'GET') return json(200, { mac: true, pair: !!remote, fast })
     if (
       req.method !== 'POST' ||
       !(
@@ -111,7 +125,8 @@ export function macAudio(root, local) {
         return json(403, { error: 'Enter the code shown on your Mac.' })
       }
       if (
-        !['af_heart', 'am_michael', 'bf_emma', 'bm_george'].includes(voice) ||
+        (!(fast && voice === 'mac_samantha') &&
+          !['af_heart', 'am_michael', 'bf_emma', 'bm_george'].includes(voice)) ||
         !Array.isArray(lines) ||
         !lines.length ||
         lines.length > 15000 ||

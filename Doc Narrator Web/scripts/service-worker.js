@@ -1,28 +1,79 @@
-const version = 'narrator-__VERSION__'
-const assets = __ASSETS__
+// The browser can replace a worker when the last window closes. Keep the approved
+// app release separate, so dismissing an update survives a cold start.
+const metadata = 'doc-app-release'
+const pointer = '/active-release'
+let current
+async function active() {
+  if (!current) current = await (await (await caches.open(metadata)).match(pointer))?.json()
+  return current
+}
+async function matches(response, hash) {
+  if (!response?.ok || response.status !== 200) return false
+  const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer())
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('') === hash
+}
+async function install(expected, progress) {
+  const previous = await active()
+  const response = await fetch('/release.json', { cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw Error('Release unavailable')
+  const { version, files } = await response.json()
+  if (!/^[a-f0-9]{16}$/.test(version) || (expected && version !== expected) || !files?.['/index.html'])
+    throw Error('Release changed')
+  if (version === previous?.version) return
+  const cacheName = 'narrator-' + version
+  const cache = await caches.open(cacheName)
+  const old = previous && (await caches.open(previous.cacheName))
+  const paths = Object.keys(files)
+  let done = 0
+  async function save(path) {
+    if (!path.startsWith('/') || new URL(path, location.origin).origin !== location.origin) throw Error()
+    const hash = files[path]
+    // On the first upgrade even the old, unversioned cache can supply large WASM files.
+    let item = old ? previous.files[path] === hash && (await old.match(path)) : await caches.match(path)
+    if (!item || (!old && !(await matches(item, hash)))) {
+      item = await fetch(path, { cache: 'no-store', redirect: 'error' })
+      if (!(await matches(item, hash))) throw Error('Incomplete release')
+    }
+    await cache.put(path, item)
+    progress?.(++done, paths.length)
+  }
+  for (let i = 0; i < paths.length; i += 6) await Promise.all(paths.slice(i, i + 6).map(save))
+  const next = { version, files, cacheName }
+  // Only switch once all the assets are available offline.
+  await (await caches.open(metadata)).put(pointer, new Response(JSON.stringify(next)))
+  current = next
+  for (const name of await caches.keys())
+    if (name.startsWith('narrator-') && name !== cacheName && name !== previous?.cacheName)
+      await caches.delete(name)
+}
+let updating = false
 self.addEventListener('message', (event) => {
-  if (event.data === 'activate-update') event.waitUntil(self.skipWaiting())
+  const port = event.ports[0]
+  if (event.data?.action !== 'approve-release' || !port) return
+  if (updating) return port.postMessage({ error: true })
+  updating = true
+  event.waitUntil(
+    install(event.data.version, (done, total) => port.postMessage({ done, total }))
+      .then(
+        () => port.postMessage({ ready: true }),
+        () => port.postMessage({ error: true }),
+      )
+      .finally(() => {
+        updating = false
+      }),
+  )
 })
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(version)
-      // Limit parallel transfers so a phone can finish installing on a slow connection.
-      for (let i = 0; i < assets.length; i += 8) {
-        await cache.addAll(assets.slice(i, i + 8).map((url) => new Request(url, { cache: 'reload' })))
-      }
+      if (!(await active())) await install()
+      // Old clients have no listener for an update prompt. Take control for their next
+      // navigation without reloading a reader, draft or audio job in progress.
+      await self.skipWaiting()
     })(),
   ),
 )
-self.addEventListener('activate', (event) =>
-  event.waitUntil(
-    (async () => {
-      for (const name of await caches.keys())
-        if (name.startsWith('narrator-') && name !== version) await caches.delete(name)
-      await self.clients.claim()
-    })(),
-  ),
-)
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 // Installed browsers deliver multipart shares as a navigation. Never forward the POST.
 async function acceptShare(request) {
   try {
@@ -62,12 +113,17 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (r.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/models/')) return
-  const path = r.mode === 'navigate' && !assets.includes(url.pathname) ? '/index.html' : url.pathname
-  if (!assets.includes(path)) return
+  if (url.pathname === '/release.json' || url.pathname.startsWith('/api/')) return
   event.respondWith(
     (async () => {
-      const cache = await caches.open(version)
-      const saved = await cache.match(path)
+      const release = await active()
+      if (!release) return fetch(r)
+      const path = r.mode === 'navigate' && !release.files[url.pathname] ? '/index.html' : url.pathname
+      const saved = release.files[path]
+        ? await (await caches.open(release.cacheName)).match(path)
+        : path.startsWith('/assets/')
+          ? await caches.match(path)
+          : undefined
       if (saved) {
         const range = r.headers.get('Range')
         if (range && /^bytes=\d+-\d*$/.test(range)) {

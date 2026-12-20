@@ -13,7 +13,7 @@ export function Brand() {
           strokeLinecap="round"
           d="M3 17v6m6-13v20m6-26v32m6-23v14m6-18v22m6-19v16m6-11v6"
         />
-        <circle fill="#e5794b" cx="27" cy="3" r="2.3" />
+        <circle fill="currentColor" cx="27" cy="3" r="2.3" />
       </svg>
       Doc Narrator
     </span>

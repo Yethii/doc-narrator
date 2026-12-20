@@ -4,6 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
 command -v tailscale >/dev/null || { echo "Connect this Mac and your iPhone to Tailscale first."; exit 1; }
+if [[ -e "$HOME/Library/LaunchAgents/local.docnarrator.private.plist" ]]; then
+  echo "Doc Narrator runs automatically at login. Your iPhone address is"
+  tailscale status --json | node -pe '"https://" + JSON.parse(require("fs").readFileSync(0,"utf8")).Self.DNSName.replace(/\.$/,"") + ":9443/"'
+  node scripts/show-code.mjs
+  read -rp "Press Return to close. The private host will stay on." || true
+  exit 0
+fi
 tailscale serve status --json | node -e '
 let data=""
 process.stdin.on("data",c=>data+=c)

@@ -61,6 +61,10 @@ export async function renderAudio(network, Tensor, style, voice, lines, report) 
   let samples = 0
   for (const [index, line] of lines.entries()) {
     starts.push(samples / sampleRate)
+    if (!line) {
+      report(index + 1)
+      continue
+    }
     const pcm = await utter(line, voice, network, Tensor, style, () => report(index))
     samples += pcm.length
     fragments.push(new Uint8Array(encoder.encodeBuffer(pcm)))

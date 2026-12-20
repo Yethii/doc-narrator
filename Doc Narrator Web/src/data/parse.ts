@@ -146,12 +146,14 @@ export async function importURL(input: string) {
     )
   }
   if (!res.ok) throw Error('The website declined the request. Try pasting the text instead.')
-  if (res.headers.get('content-type')?.includes('application/pdf'))
+  if (res.headers.get('content-type')?.includes('application/pdf')) {
+    const name = url.pathname.split('/').pop() || 'article'
     return importFile(
-      new File([await res.blob()], url.pathname.split('/').pop() || 'article.pdf', {
+      new File([await res.blob()], /\.pdf$/i.test(name) ? name : name + '.pdf', {
         type: 'application/pdf',
       }),
     )
+  }
   const html = await res.text()
   const doc = await fromHtml(html, url.href)
   return { doc: { ...doc, url: url.href }, source: new Blob([html], { type: 'text/html' }) }

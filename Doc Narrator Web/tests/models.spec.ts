@@ -31,9 +31,19 @@ test('actual local models, fresh offline reload, MP3, chat and summary', async (
   await p.getByPlaceholder('Untitled document').fill('Canal log')
   await p.locator('textarea').fill('The boat was green. It carried three apples.')
   await button(p, 'Add to library').tap()
+  await p.evaluate(() => {
+    const starts: string[] = []
+    Object.assign(window, { starts })
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      starts.push(this.src)
+      return play.call(this)
+    }
+  })
   await button(p, 'Play').tap()
   await expect(p.locator('.status-line')).toContainText('Sentence 2', { timeout: 45000 })
   await expect(button(p, 'Play')).toBeVisible()
+  expect(await p.evaluate(() => (window as Window & { starts?: string[] }).starts)).toHaveLength(1)
   await button(p, 'Previous sentence').tap()
   console.log('Two live sentences played offline')
   await button(p, 'Prepare audio').tap()

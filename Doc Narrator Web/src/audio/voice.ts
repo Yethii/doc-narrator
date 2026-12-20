@@ -6,6 +6,7 @@ export const voices = [
   { id: 'bm_george', name: 'George', locale: 'British English' },
 ]
 export function voiceName(id: string) {
+  if (id === 'mac_samantha') return 'Samantha'
   return voices.find((v) => v.id === id)?.name || 'Device voice'
 }
 export class Synth {

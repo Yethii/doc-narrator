@@ -56,7 +56,10 @@ export class Player {
   private utterance?: SpeechSynthesisUtterance
   private live = new Synth()
   private queue = new Map<number, Promise<Track>>()
-  private loadedClip = -1
+  private clip?: { start: number; track: Track }
+  // The installed phone app should play a continuous recording through screen lock.
+  prepareForLock?: (doc: RecordInfo, voice: string) => void
+  private liveOverride = false
   private lastWrite = 0
   private endOfTrack = false
   speed = Number(localStorage.getItem('speed')) || 1
@@ -81,6 +84,7 @@ export class Player {
   }
   constructor() {
     this.audio.preload = 'auto'
+    document.body.appendChild(this.audio)
     this.audio.addEventListener('timeupdate', this.sync)
     this.audio.addEventListener('ended', () => this.advance())
     this.audio.addEventListener('play', () => {
@@ -95,12 +99,28 @@ export class Player {
     window.addEventListener('pagehide', () => {
       if (this.state.status === 'playing') this.persist()
     })
-    document.addEventListener('visibilitychange', () => {
-      if (this.track && this.state.status === 'playing') {
+    // A Home Screen app can miss media events while iOS suspends its page.
+    // Read the element clock on return and again after the media process resumes.
+    const reconcile = () => {
+      if (!this.track || !this.url || this.endOfTrack || this.audio.seeking) return
+      if (this.audio.ended) this.advance()
+      else if (this.state.status === 'playing' || !this.audio.paused) {
         this.sync()
-        this.persist()
+        if (this.audio.paused && this.state.status === 'playing') this.emit({ status: 'paused' })
       }
-    })
+    }
+    const resume = () => {
+      if (document.hidden) {
+        if (this.track && this.state.status === 'playing') this.persist()
+        return
+      }
+      reconcile()
+      window.setTimeout(reconcile, 500)
+      window.setTimeout(reconcile, 1600)
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('pageshow', resume)
+    window.addEventListener('focus', resume)
     const media = navigator.mediaSession
     if (media) {
       const actions: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
@@ -122,7 +142,12 @@ export class Player {
     }
   }
   private sync = () => {
-    if (!this.track || !this.url || !this.current || this.audio.ended) return
+    if (!this.url || !this.current || this.audio.ended) return
+    if (!this.track) {
+      if (this.clip)
+        this.follow(this.clip.start + atTime(this.clip.track.starts, this.audio.currentTime))
+      return
+    }
     const time = this.audio.currentTime,
       index = atTime(this.track.starts, time)
     const changed = this.state.index !== index
@@ -138,11 +163,16 @@ export class Player {
       /* Optional hardware seek display. */
     }
   }
+  private follow(index: number) {
+    if (!this.current || index === this.state.index) return
+    this.emit({ index, elapsed: (this.state.total * index) / this.current.parts.length })
+    this.persist()
+  }
   private setAudio(blob?: Blob) {
     this.url && URL.revokeObjectURL(this.url)
     this.url = ''
     this.audio.pause()
-    this.loadedClip = -1
+    this.clip = undefined
     if (blob) {
       this.url = URL.createObjectURL(blob)
       this.audio.src = this.url
@@ -172,6 +202,7 @@ export class Player {
     this.clearLive()
     this.track = undefined
     this.current = undefined
+    this.liveOverride = false
     this.setAudio()
     this.emit(initial)
     if (navigator.mediaSession) navigator.mediaSession.metadata = null
@@ -209,14 +240,15 @@ export class Player {
           this.track = track
           this.setAudio(track.blob)
           const time = doc.offset ?? track.starts[index] ?? 0
-          this.audio.currentTime = time
+          // Avoid seeking to the end before a replay has loaded its metadata.
+          if (time > 0 && !doc.finished) this.audio.currentTime = time
           this.emit({ ready: true, elapsed: time, total: track.duration })
         }
       } catch (e) {
         if (v === this.version) this.problem(message(e))
       }
     }
-    if (v === this.version && autoplay) this.play()
+    if (v === this.version && autoplay) await this.play()
   }
   setSpeed(n: number) {
     this.speed = n
@@ -235,6 +267,7 @@ export class Player {
       this.clearLive()
       this.setAudio()
     }
+    this.liveOverride = false
     this.voice = id
     localStorage.setItem('voice', id)
     this.emit({})
@@ -250,7 +283,12 @@ export class Player {
     } else this.jump(Math.floor((t / this.state.total) * this.current.parts.length))
   }
   skip(delta: number) {
-    this.jump(this.state.index + delta)
+    let next = this.state.index + delta
+    const cues = this.track?.starts
+    if (cues && delta < 0) {
+      while (next > 0 && cues[next] === cues[next + 1]) next--
+    }
+    this.jump(next)
   }
   jump(i: number, play = this.state.status !== 'paused') {
     if (!this.current) return
@@ -285,9 +323,10 @@ export class Player {
   }
   private advance() {
     if (!this.current) return
-    if (!this.track && this.state.index + 1 < this.current.parts.length) {
-      this.queue.delete(this.state.index)
-      this.jump(this.state.index + 1, true)
+    const next = this.clip ? this.clip.start + this.clip.track.starts.length : this.state.index + 1
+    if (!this.track && next < this.current.parts.length) {
+      this.queue.delete(this.clip?.start ?? this.state.index)
+      this.jump(next, true)
     } else {
       this.endOfTrack = true
       this.emit({ status: 'paused', elapsed: this.state.total, index: this.current.parts.length - 1 })
@@ -296,17 +335,36 @@ export class Player {
   }
   private buffer(i: number) {
     if (!this.queue.has(i)) {
-      const task = this.live.speak(this.voice, [this.current!.parts[i].text])
+      const batch = this.batch(i, 320, 8)
+      const task = this.live.speak(this.voice, batch)
       task.catch(() => {}) // A pending prefetch can be canceled before it is consumed.
       this.queue.set(i, task)
     }
     return this.queue.get(i)!
   }
+  private batch(start: number, chars: number, limit: number) {
+    const lines: string[] = []
+    for (const part of this.current!.parts.slice(start, start + limit)) {
+      if (lines.length && part.text.length > chars) break
+      lines.push(part.text)
+      chars -= part.text.length + 1
+    }
+    return lines
+  }
+  playLive() {
+    this.liveOverride = true
+    void this.play()
+  }
   async play() {
     const doc = this.current
     if (!doc || this.state.status === 'playing') return
     if (this.endOfTrack) {
+      if (this.track) this.setAudio(this.track.blob)
       this.jump(0, false)
+    }
+    if (!this.track && this.voice !== 'system' && !this.liveOverride && this.prepareForLock) {
+      this.prepareForLock(doc, this.voice)
+      return
     }
     const v = ++this.version
     const i = this.state.index
@@ -324,7 +382,17 @@ export class Player {
           this.problem('No local system voice was found. Install Kokoro for offline narration.', true)
           return
         }
-        const line = new SpeechSynthesisUtterance(doc.parts[i].text)
+        const lines = this.batch(i, 1800, 50)
+        const offsets: number[] = []
+        let pos = 0
+        for (const text of lines) {
+          offsets.push(pos)
+          pos += text.length + 1
+        }
+        const line = new SpeechSynthesisUtterance(lines.join(' '))
+        line.onboundary = (event) => {
+          if (v === this.version) this.follow(i + atTime(offsets, event.charIndex))
+        }
         this.utterance = line
         line.voice = voice
         line.lang = voice.lang
@@ -335,6 +403,7 @@ export class Player {
         line.onend = () => {
           if (v === this.version) {
             this.utterance = undefined
+            this.follow(i + lines.length - 1)
             this.advance()
           }
         }
@@ -347,12 +416,13 @@ export class Player {
         speechSynthesis.speak(line)
         return
       }
-      if (!this.track && this.loadedClip !== i) {
+      if (!this.track && !this.clip) {
         const clip = await this.buffer(i)
         if (v !== this.version) return
         this.setAudio(clip.blob)
-        this.loadedClip = i
-        if (i + 1 < doc.parts.length) this.buffer(i + 1)
+        this.clip = { start: i, track: clip }
+        const next = i + clip.starts.length
+        if (next < doc.parts.length) this.buffer(next)
       }
       this.audio.playbackRate = this.speed
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession

@@ -6,6 +6,8 @@ import { button, ready } from './steps'
 test('dark theme, vertical scroll, single-page preference and updates', async ({ page: p }, info) => {
   await ready(p)
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'Dark')
+  await expect(p.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(button(p, 'Send to Doc Narrator')).toBeVisible()
   const pdf = await PDFDocument.create()
   for (let i = 0; i < 12; i++)
     pdf
@@ -19,6 +21,7 @@ test('dark theme, vertical scroll, single-page preference and updates', async ({
   })
   const sheets = p.locator('.pdf-stage')
   const selector = p.getByLabel('Page', { exact: true })
+  await expect(p.locator('.reader')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   await expect(sheets).toHaveCount(12)
   await expect(sheets.first().locator('canvas')).toBeVisible()
   await expect(sheets.first().locator('canvas')).toHaveCSS('filter', /invert/)

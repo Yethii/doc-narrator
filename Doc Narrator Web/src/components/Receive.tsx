@@ -63,12 +63,12 @@ export function Receive({
           }}
         >
           <Share />
-          iPhone setup
+          Send to Doc Narrator
         </button>
       </div>
       {help && (
         <Dialog
-          title="Share to Doc Narrator"
+          title="Send to Doc Narrator"
           close={() => {
             if (!status) setHelp(false)
           }}
@@ -96,15 +96,15 @@ export function Receive({
                 }
               }}
             >
-              Download iPhone shortcut
+              Install Share Sheet action
             </button>
             <p>
-              Open the download in Files and tap <strong>Add Shortcut</strong>. You only need to do this
-              once.
+              Open the downloaded shortcut in Files and tap <strong>Add Shortcut</strong>. You only need
+              to do this once.
             </p>
             <p>
-              Choose <strong>Share → Send to Doc Narrator</strong> in another app. Open Doc Narrator from
-              your Home Screen, tap <strong>Paste shared file</strong> and allow paste.
+              Choose <strong>Share → View More → Send to Doc Narrator</strong> in another app. Open Doc
+              Narrator from your Home Screen, tap <strong>Paste shared file</strong> and allow paste.
             </p>
             <input
               aria-label="Paste shared file here"

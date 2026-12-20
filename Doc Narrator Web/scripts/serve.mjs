@@ -13,6 +13,7 @@ const address = 'http://127.0.0.1:' + port + '/'
 if (!existsSync(join(root, 'sw.js'))) throw Error('Build the app with npm run build first.')
 const mac = macAudio(root, new URL(address))
 const mime = {
+  '.shortcut': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
@@ -58,6 +59,8 @@ const server = createServer((req, res) => {
     return fail(404)
   const info = statSync(path, { throwIfNoEntry: false })
   if (!info?.isFile()) return fail(404)
+  if (path.endsWith('.shortcut'))
+    res.setHeader('Content-Disposition', 'attachment; filename="Send to Doc Narrator.shortcut"')
   res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream')
   res.setHeader('Cache-Control', 'no-cache')
   res.setHeader('Accept-Ranges', 'bytes')
@@ -93,6 +96,10 @@ server.on('error', async (e) => {
 })
 server.listen(port, '127.0.0.1', () => {
   mac.announce()
-  console.log('Doc Narrator is running at ' + address + '   Press Control-C to stop.')
+  console.log(
+    'Doc Narrator is running at ' +
+      (port ? address : 'http://127.0.0.1:' + server.address().port + '/') +
+      '   Press Control-C to stop.',
+  )
   open()
 })

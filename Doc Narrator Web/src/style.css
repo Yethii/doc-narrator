@@ -20,17 +20,17 @@
   color-scheme: light;
   --bg: #fbfbf8;
   --panel: #fff;
-  --side: #f1f4ee;
-  --soft: #f0f3ee;
-  --border: #e0e5de;
-  --ink: #192f2b;
-  --muted: #64736d;
-  --accent: #186357;
-  --deep: #14574d;
-  --light: #dbece3;
+  --side: #f4f4f4;
+  --soft: #f3f3f3;
+  --border: #dedede;
+  --ink: #161616;
+  --muted: #616161;
+  --accent: #161616;
+  --deep: #181818;
+  --light: #eaeaea;
   --on: #fff;
   --highlight: #fce4a2;
-  --shadow: 0 12px 36px #203f3215;
+  --shadow: 0 12px 36px #00000020;
   --rail: 246px;
   --serif: Source, Georgia, serif;
 }
@@ -42,38 +42,40 @@
   --border: #ded3b9;
   --ink: #44392d;
   --muted: #756449;
-  --light: #e1e7c9;
-  --accent: #495f3f;
-  --deep: #344e32;
+  --light: #e6ddcc;
+  --accent: #513b28;
+  --deep: #34291f;
 }
 :root[data-theme='Dark'] {
   color-scheme: dark;
-  --bg: #13201f;
-  --panel: #1d2e2b;
-  --side: #192926;
-  --soft: #263a35;
-  --border: #344843;
-  --ink: #f6f6e9;
-  --muted: #a5bcb3;
-  --accent: #9bd6bc;
-  --light: #2b4b42;
-  --deep: #185e51;
-  --highlight: #806126;
+  --bg: #000000;
+  --panel: #000000;
+  --side: #000000;
+  --soft: #111111;
+  --border: #363636;
+  --ink: #ffffff;
+  --muted: #b0b0b0;
+  --accent: #ffffff;
+  --light: #222222;
+  --deep: #ffffff;
+  --on: #000;
+  --highlight: #414141;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme='Auto'] {
     color-scheme: dark;
-    --bg: #13201f;
-    --panel: #1d2e2b;
-    --side: #192926;
-    --soft: #263a35;
-    --border: #344843;
-    --ink: #f6f6e9;
-    --muted: #a5bcb3;
-    --accent: #9bd6bc;
-    --light: #2b4b42;
-    --deep: #185e51;
-    --highlight: #806126;
+    --bg: #000000;
+    --panel: #000000;
+    --side: #000000;
+    --soft: #111111;
+    --border: #363636;
+    --ink: #ffffff;
+    --muted: #b0b0b0;
+    --accent: #ffffff;
+    --light: #222222;
+    --deep: #ffffff;
+    --on: #000;
+    --highlight: #414141;
   }
 }
 * {
@@ -133,7 +135,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 [role='button']:focus-visible {
-  outline: 3px solid #c98542;
+  outline: 3px solid #888888;
   outline-offset: 3px;
 }
 svg.lucide {
@@ -227,10 +229,10 @@ small {
 }
 .primary {
   background: var(--deep);
-  color: #fff;
+  color: var(--on);
   box-shadow:
     inset 0 1px #ffffff17,
-    0 2px 4px #1a514210;
+    0 2px 4px #00000010;
 }
 .soft-btn,
 .rate {
@@ -392,14 +394,15 @@ textarea::placeholder {
 .feature {
   position: relative;
   border-radius: 22px;
-  background: #e1ede4 url('/art/shore.webp') center center/100% 100% no-repeat;
+  background: var(--bg);
+  border: 1px solid var(--border);
   isolation: isolate;
   overflow: hidden;
   min-height: 259px;
   aspect-ratio: 3.72;
   display: flex;
   align-items: center;
-  color: #153f39;
+  color: var(--ink);
 }
 .feature-copy {
   max-width: 59%;
@@ -415,7 +418,7 @@ textarea::placeholder {
   gap: 8px;
 }
 .feature .eyebrow {
-  color: #286258;
+  color: var(--muted);
 }
 .eyebrow svg {
   width: 17px;
@@ -441,7 +444,7 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 .feature .meta {
-  color: #415f57;
+  color: var(--muted);
   font-size: 14px;
   gap: 10px;
 }
@@ -474,12 +477,12 @@ textarea::placeholder {
 .feature-actions .primary {
   height: 45px;
   padding: 0 21px;
-  background: #155b50;
+  background: var(--deep);
   border-radius: 24px;
   font-size: 14.5px;
 }
 .feature-actions .text-link {
-  color: #1c4d44;
+  color: var(--accent);
 }
 .feature-actions .primary svg,
 .row-play svg {
@@ -579,7 +582,7 @@ textarea::placeholder {
   width: 51px;
   height: 65px;
   border-radius: 4px 7px 7px 4px;
-  box-shadow: 0 2px 5px #13271d20;
+  box-shadow: 0 2px 5px #00000020;
   overflow: hidden;
   position: relative;
   flex: none;
@@ -596,7 +599,7 @@ textarea::placeholder {
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, #1114 0%, transparent 4%, #fffcf535 7%, #0002 8%, transparent 11%);
-  box-shadow: inset 0 0 0 1px #091b0f10;
+  box-shadow: inset 0 0 0 1px #00000010;
   border-radius: inherit;
 }
 .doc-info {
@@ -674,7 +677,7 @@ textarea::placeholder {
   height: 37px;
 }
 .row-tools .heart.selected {
-  color: #cb604f;
+  color: #999999;
 }
 .row-play {
   color: var(--accent);
@@ -760,7 +763,7 @@ textarea::placeholder {
   z-index: 4;
   padding: 10px 16px;
   bottom: max(16px, env(safe-area-inset-bottom));
-  box-shadow: 0 8px 42px #092d241f;
+  box-shadow: 0 8px 42px #00000044;
 }
 .mini {
   left: calc(var(--rail) + (100vw - var(--rail)) / 2);
@@ -785,7 +788,7 @@ textarea::placeholder {
   align-items: center;
   gap: 17px;
   max-width: calc(100% - 32px);
-  background: #163f38;
+  background: #222222;
   color: white;
   bottom: auto;
   top: max(20px, env(safe-area-inset-top));
@@ -842,19 +845,19 @@ textarea::placeholder {
     box-shadow: inset 0 0 0 1px var(--accent);
   }
   .feature .text-link:hover {
-    color: #183f38;
+    color: var(--ink);
   }
 }
 
 dialog {
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: 23px;
   padding: 0;
   color: var(--ink);
   background: var(--panel);
   width: min(500px, calc(100% - 32px));
   max-height: calc(94dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  box-shadow: 0 28px 100px #011e2033;
+  box-shadow: 0 28px 100px #00000066;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -862,7 +865,7 @@ dialog.wide {
   width: min(665px, calc(100% - 30px));
 }
 dialog::backdrop {
-  background: #0f25234a;
+  background: #000000b0;
   backdrop-filter: blur(4px);
 }
 .dialog-wrap {
@@ -975,7 +978,7 @@ progress::-webkit-progress-value {
 .chosen {
   color: var(--ink);
   background: var(--panel);
-  box-shadow: 0 1px 4px #18393115;
+  box-shadow: 0 1px 4px #00000015;
 }
 .dropzone,
 .excerpt {
@@ -1202,7 +1205,7 @@ progress::-webkit-progress-value {
   min-height: 0;
 }
 .pages.original {
-  background: var(--soft);
+  background: var(--bg);
   padding: 25px;
 }
 .prose {
@@ -1293,16 +1296,16 @@ progress::-webkit-progress-value {
   mix-blend-mode: multiply;
 }
 .pdf-hit:hover {
-  background: #9ad3bf88;
+  background: #aaaaaa55;
 }
 .pdf-hit.on {
-  background: #ffd558b0;
+  background: #88888888;
 }
 .player {
   padding: 16px max(5vw, 22px) max(14px, env(safe-area-inset-bottom));
   background: var(--panel);
   border-top: 1px solid var(--border);
-  box-shadow: 0 -2px 18px #10282106;
+  box-shadow: 0 -2px 18px #00000006;
 }
 .timeline {
   display: flex;
@@ -1364,7 +1367,7 @@ progress::-webkit-progress-value {
 .transport .play-main,
 .transport .play-main:hover {
   background: var(--deep);
-  color: white;
+  color: var(--on);
   height: 58px;
   width: 58px;
   border-radius: 50%;
@@ -1383,6 +1386,7 @@ progress::-webkit-progress-value {
   font-weight: 560;
 }
 .status-line button {
+  white-space: nowrap;
   color: var(--accent);
   display: flex;
   align-items: center;
@@ -1468,7 +1472,7 @@ progress::-webkit-progress-value {
     position: fixed;
     inset: 0;
     z-index: 5;
-    background: #12282455;
+    background: #00000099;
     backdrop-filter: blur(3px);
   }
   .wrap {
@@ -1533,13 +1537,6 @@ progress::-webkit-progress-value {
     background-size: auto 100%;
     background-position: 70% 50%;
     border-radius: 18px;
-  }
-  .feature:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(95deg, #e1ede4 2%, #e1ede4e8 23%, #e1ede400 81%);
   }
   .feature-copy {
     padding: 24px;
@@ -1773,9 +1770,6 @@ progress::-webkit-progress-value {
     background-position: 83% 50%;
     min-height: 212px;
   }
-  .feature:before {
-    background: linear-gradient(95deg, #e1ede4 0%, #e1ede4ed 28%, #e1ede4c7 44%, #e1ede400 78%);
-  }
   .feature-copy {
     padding: 23px 18px;
     max-width: 79%;
@@ -1977,6 +1971,7 @@ progress::-webkit-progress-value {
 .pdf-stage {
   background: var(--panel);
   margin: 0 auto;
+  outline: 1px solid var(--border);
 }
 .pdf-stage canvas {
   height: 100%;
@@ -1989,12 +1984,12 @@ progress::-webkit-progress-value {
   top: 50%;
 }
 :root[data-theme='Dark'][data-night-pdf='on'] {
-  --pdf-filter: invert(0.91) hue-rotate(180deg);
+  --pdf-filter: invert(1) grayscale(1);
   --pdf-blend: screen;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme='Auto'][data-night-pdf='on'] {
-    --pdf-filter: invert(0.91) hue-rotate(180deg);
+    --pdf-filter: invert(1) grayscale(1);
     --pdf-blend: screen;
   }
 }
@@ -2057,4 +2052,72 @@ progress::-webkit-progress-value {
   padding: 0;
   width: 20px;
   height: 20px;
+}
+
+.feature::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/art/shore.webp') right center/cover no-repeat;
+  filter: grayscale(1);
+  mask-image: linear-gradient(to right, transparent 30%, black 100%);
+  opacity: 0.48;
+}
+.cover {
+  filter: grayscale(1);
+}
+.update-banner {
+  position: fixed;
+  z-index: 8;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(430px, calc(100vw - 24px));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 12px 40px #0006;
+  padding: 18px;
+  background: var(--panel);
+}
+.update-banner .controls {
+  margin-top: 12px;
+  gap: 20px;
+  justify-content: flex-end;
+}
+.update-banner p {
+  color: var(--muted);
+  margin-top: 4px;
+  font-size: 14px;
+}
+.update-settings {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+  gap: 8px;
+}
+.update-settings button {
+  width: 100%;
+}
+@media (max-width: 680px) {
+  .feature::before {
+    mask-image: linear-gradient(to right, transparent 45%, black 100%);
+    opacity: 0.4;
+  }
+  .share-tools {
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+  .share-tools button {
+    font-size: 12px;
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .share-tools .soft-btn {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 380px) {
+  .share-tools svg {
+    display: none;
+  }
 }
