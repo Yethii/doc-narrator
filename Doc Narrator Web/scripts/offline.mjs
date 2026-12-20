@@ -16,7 +16,9 @@ const assets = readdirSync(dir, { recursive: true })
       statSync(dir + '/' + s).isFile(),
   )
   .sort()
-const source = readFileSync('scripts/service-worker.js', 'utf8')
+const source = readFileSync('scripts/service-worker.js', 'utf8').replace('__RECOVERY_PAGE__', () =>
+  JSON.stringify(readFileSync('scripts/update-recovery.html', 'utf8')),
+)
 const hash = createHash('sha256').update(source)
 for (const name of assets) hash.update(name).update(readFileSync(dir + '/' + name))
 const version = hash.digest('hex').slice(0, 16)

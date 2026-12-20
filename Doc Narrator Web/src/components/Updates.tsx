@@ -93,15 +93,7 @@ export function useUpdates(enabled: boolean) {
   }
 }
 export type UpdateState = ReturnType<typeof useUpdates>
-export function Updates({
-  update,
-  busy,
-  settings = false,
-}: {
-  update: UpdateState
-  busy: boolean
-  settings?: boolean
-}) {
+export function Updates({ update, settings = false }: { update: UpdateState; settings?: boolean }) {
   const { available, message, installing, apply, check, defer } = update
   if (!settings && installing)
     return (
@@ -113,11 +105,7 @@ export function Updates({
     <div className={settings ? 'stack update-settings' : 'update-banner'}>
       <div>
         <strong>{settings ? 'Doc Narrator · ' + build?.slice(0, 8) : 'Update available'}</strong>
-        <p role="status">
-          {busy && available
-            ? 'Pause playback and finish preparing audio first.'
-            : message || 'Checks automatically when you open the app.'}
-        </p>
+        <p role="status">{message || 'Checks automatically when you open the app.'}</p>
       </div>
       <div className="controls">
         {!settings && (
@@ -127,7 +115,7 @@ export function Updates({
         )}
         <button
           className={available ? 'primary' : 'soft-btn'}
-          disabled={installing || (!!available && busy) || message === 'Checking for updates…'}
+          disabled={installing || (!available && message === 'Checking for updates…')}
           onClick={available ? apply : () => void check(true)}
         >
           {available ? 'Update and reopen' : 'Check for updates'}

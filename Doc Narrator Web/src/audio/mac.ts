@@ -63,6 +63,12 @@ async function request(id: string, action: string, params: object = {}, signal?:
   return res
 }
 
+export async function pairMac(pin: string) {
+  const result = await (await request('', 'pair', { pin })).json()
+  if (!/^[a-f0-9]{64}$/.test(result.credential)) throw new JobError('Pairing failed.')
+  await (await db).put('meta', result.credential, deviceKey)
+}
+
 export async function forgetMac() {
   await request('', 'forget')
   await (await db).delete('meta', deviceKey)
@@ -77,7 +83,6 @@ export async function onMac(
   doc: RecordInfo,
   lines: string[],
   voice: string,
-  pin: string,
   signal: AbortSignal,
   report: (fraction: number, stage: string) => void,
   resume?: Pending,
@@ -87,12 +92,6 @@ export async function onMac(
   let id = resume?.id || ''
   if (!resume) {
     try {
-      if (pin) {
-        report(0, 'Pairing this device')
-        const result = await (await request('', 'pair', { pin }, signal)).json()
-        if (!/^[a-f0-9]{64}$/.test(result.credential)) throw new JobError('Pairing failed.')
-        await database.put('meta', result.credential, deviceKey)
-      }
       const encoded = new TextEncoder().encode(JSON.stringify({ lines, voice }))
       if (
         encoded.length > 1999960 ||

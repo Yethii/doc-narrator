@@ -105,6 +105,28 @@ async function acceptShare(request) {
   }
 }
 
+// These cached releases can resume a recording before their UI loads and then
+// disable approval indefinitely. Offer a choice before booting them. Never
+// change the active release until the user explicitly approves installation.
+async function recoveryPage(previous) {
+  try {
+    const res = await fetch('/release.json', {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!res.ok) return
+    const { version } = await res.json()
+    if (!/^[a-f0-9]{16}$/.test(version) || version === previous) return
+    const html = __RECOVERY_PAGE__
+    return new Response(html.replace('__VERSION__', version), {
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  } catch {
+    // Offline or unavailable host. Launch the existing approved copy.
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const r = event.request,
     url = new URL(r.url)
@@ -119,6 +141,16 @@ self.addEventListener('fetch', (event) => {
       const release = await active()
       if (!release) return fetch(r)
       const path = r.mode === 'navigate' && !release.files[url.pathname] ? '/index.html' : url.pathname
+      if (
+        r.mode === 'navigate' &&
+        path === '/index.html' &&
+        !url.searchParams.has('share') &&
+        !url.searchParams.has('keep-release') &&
+        ['b0629c338c2c8763', '6ba9fac3eb62b141'].includes(release.version)
+      ) {
+        const page = await recoveryPage(release.version)
+        if (page) return page
+      }
       const saved = release.files[path]
         ? await (await caches.open(release.cacheName)).match(path)
         : path.startsWith('/assets/')

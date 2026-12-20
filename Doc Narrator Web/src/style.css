@@ -2289,3 +2289,12 @@ progress::-webkit-progress-value {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.mac-code {
+  -webkit-text-security: disc;
+  letter-spacing: 0.2em;
+}
+.mac-code::placeholder {
+  -webkit-text-security: none;
+  letter-spacing: normal;
+}

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
 import { player, trackFor } from '../audio/player'
-import { findMac, forgetMac } from '../audio/mac'
+import { findMac, forgetMac, pairMac } from '../audio/mac'
 import { voiceName, voices, localSpeakers } from '../audio/voice'
 import { Dialog, IconButton, download } from './Common'
 import packs from '../packs.json'
@@ -167,7 +167,7 @@ type AudioProps = {
   close: () => void
   installed: boolean
   models: () => void
-  prepare: (voice: string, pin?: string, paper?: boolean) => void
+  prepare: (voice: string, remote?: boolean, paper?: boolean) => void
   prep?: Prep
   remove: () => void
 }
@@ -186,6 +186,7 @@ export function AudioOptions({
   )
   const [mac, setMac] = useState<{ pair: boolean }>()
   const [pin, setPin] = useState('')
+  const [pairing, setPairing] = useState(false)
   const [selectedMacVoice, setMacVoice] = useState('')
   const macVoice = selectedMacVoice || (player.voice === 'system' ? 'af_heart' : player.voice)
   const [checking, setChecking] = useState(true)
@@ -200,7 +201,6 @@ export function AudioOptions({
       void findMac().then((result) => {
         if (!alive || id !== checkId) return
         setMac(result)
-
         setChecking(false)
       })
     }
@@ -297,23 +297,7 @@ export function AudioOptions({
                 ))}
               </select>
               {mac.pair ? (
-                <>
-                  <p>
-                    Pair once per installation. Open Show Mac Code.command on your Mac and enter the code
-                    within five minutes.
-                  </p>
-                  <label>
-                    Code from Show Mac Code.command
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={8}
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
-                    />
-                  </label>
-                </>
+                <MacCode pin={pin} change={setPin} />
               ) : (
                 <div className="line">
                   <small>Paired on this device</small>
@@ -335,13 +319,41 @@ export function AudioOptions({
                   )}
                 </div>
               )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
               <button
                 className="primary fill"
-                disabled={(!!prep && !current) || (mac.pair && pin.length !== 8)}
-                onClick={() => prepare(macVoice, mac.pair ? pin : '', paper)}
+                disabled={pairing || (!!prep && !current) || (mac.pair && pin.length !== 8)}
+                onClick={async (event) => {
+                  const button = event.currentTarget
+                  if (mac.pair) {
+                    setPairing(true)
+                    setError('')
+                    try {
+                      await pairMac(pin)
+                      setPin('')
+                      setMac({ pair: false })
+                    } catch (e) {
+                      setError(message(e))
+                      return
+                    } finally {
+                      setPairing(false)
+                    }
+                  }
+                  if (button.isConnected) prepare(macVoice, true, paper)
+                }}
               >
                 <Cpu />
-                {current ? 'Switch to Mac' : doc.audioVoice ? 'Replace audio on Mac' : 'Prepare on Mac'}
+                {pairing
+                  ? 'Pairing…'
+                  : current
+                    ? 'Switch to Mac'
+                    : doc.audioVoice
+                      ? 'Replace audio on Mac'
+                      : 'Prepare on Mac'}
               </button>
             </div>
           ) : (
@@ -475,8 +487,83 @@ export function AudioOptions({
       ) : (
         <p>Choose a Kokoro voice above to prepare a recording.</p>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && (!mac || doc.starter || (current && prep.remote)) && <p className="error">{error}</p>}
     </Dialog>
+  )
+}
+function MacCode({ pin, change }: { pin: string; change: (pin: string) => void }) {
+  return (
+    <>
+      <p>
+        Open Show Mac Code.command on your Mac. Enter the first code within five minutes to pair once.
+      </p>
+      <label>
+        Code from Show Mac Code.command
+        <input
+          type="text"
+          className="mac-code"
+          placeholder="8 digits"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{8}"
+          value={pin}
+          onChange={(e) => change(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+        />
+      </label>
+    </>
+  )
+}
+
+// Pair independently of the player, any active recording and the document library.
+function MacPairing() {
+  const [pin, setPin] = useState('')
+  const [paired, setPaired] = useState<boolean>()
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    void findMac().then((result) => {
+      if (active && result) setPaired((known) => known ?? !result.pair)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+  return (
+    <section className="pack stack" aria-label="Mac pairing">
+      <strong>Process on Mac</strong>
+      {paired ? (
+        <p role="status">Paired on this device</p>
+      ) : (
+        <>
+          <MacCode pin={pin} change={setPin} />
+          <button
+            className="soft-btn"
+            disabled={waiting || pin.length !== 8}
+            onClick={async () => {
+              setWaiting(true)
+              setError('')
+              try {
+                await pairMac(pin)
+                setPin('')
+                setPaired(true)
+              } catch (e) {
+                setError(message(e))
+              } finally {
+                setWaiting(false)
+              }
+            }}
+          >
+            {waiting ? 'Pairing…' : 'Pair with Mac'}
+          </button>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 export function Settings({
@@ -486,7 +573,6 @@ export function Settings({
   setContinuous,
   nightPDF,
   setNightPDF,
-  busy,
   update,
   theme,
   setTheme,
@@ -501,7 +587,6 @@ export function Settings({
   nightPDF: boolean
   setNightPDF: (v: boolean) => void
   update: UpdateState
-  busy: boolean
   theme: string
   setTheme: (s: string) => void
   close: () => void
@@ -511,7 +596,8 @@ export function Settings({
   return (
     <Dialog title="Settings" close={close}>
       <div className="stack">
-        <Updates busy={busy} update={update} settings />
+        <Updates update={update} settings />
+        <MacPairing />
         <label>
           Reading size · {font}px
           <input

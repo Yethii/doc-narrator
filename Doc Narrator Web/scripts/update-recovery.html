@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <title>Update Doc Narrator</title>
+    <style>
+      body {
+        margin: 0;
+        background: black;
+        color: white;
+        font: 16px/1.5 system-ui;
+        display: grid;
+        min-height: 100dvh;
+        place-items: center;
+      }
+      main {
+        width: min(22rem, 84vw);
+      }
+      h1 {
+        font-size: 25px;
+        letter-spacing: -0.03em;
+      }
+      p {
+        color: #bbb;
+      }
+      button {
+        width: 100%;
+        font: inherit;
+        padding: 14px;
+        margin-top: 12px;
+        border: 0;
+        border-radius: 14px;
+        color: white;
+        background: #222;
+      }
+      #approve {
+        background: white;
+        color: black;
+        font-weight: 650;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <strong>Doc Narrator</strong>
+      <h1>Update available</h1>
+      <p role="status">
+        Update now, even with audio in progress. Your library and saved audio stay on this device.
+      </p>
+      <button id="approve">Update and reopen</button>
+      <button id="later">Later</button>
+    </main>
+    <script>
+      const approve = document.querySelector('#approve')
+      const later = document.querySelector('#later')
+      const label = document.querySelector('p')
+      later.onclick = () => {
+        const url = new URL(location.href)
+        url.searchParams.set('keep-release', '1')
+        location.replace(url)
+      }
+      approve.onclick = () => {
+        approve.disabled = later.disabled = true
+        label.textContent = 'Installing update…'
+        const channel = new MessageChannel()
+        function fail() {
+          clearTimeout(timer)
+          channel.port1.close()
+          label.textContent = 'Update incomplete. Check Tailscale and try again.'
+          approve.disabled = later.disabled = false
+        }
+        let timer = setTimeout(fail, 90000)
+        channel.port1.onmessage = ({ data }) => {
+          clearTimeout(timer)
+          if (data.error) return fail()
+          if (data.ready) return location.reload()
+          label.textContent = 'Installing update · ' + Math.floor((data.done / data.total) * 100) + '%'
+          timer = setTimeout(fail, 90000)
+        }
+        try {
+          navigator.serviceWorker.controller.postMessage(
+            { action: 'approve-release', version: '__VERSION__' },
+            [channel.port2],
+          )
+        } catch {
+          fail()
+        }
+      }
+    </script>
+  </body>
+</html>

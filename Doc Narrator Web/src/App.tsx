@@ -158,13 +158,13 @@ export default function App() {
       const job = pendingMac()
       if (job) {
         const item = latest.current.find((d) => d.id === job.docId)
-        if (item) void prepare(item, job.voice, '', job)
+        if (item) void prepare(item, job.voice, true, job)
         else clearMac(job.id)
       } else if (voice) {
         const draft = await pendingLocal()
         if (draft) {
           const item = latest.current.find((d) => d.id === draft.docId)
-          if (item) void prepare(item, draft.voice, undefined, undefined, draft.paper, draft.next)
+          if (item) void prepare(item, draft.voice, false, undefined, draft.paper, draft.next)
           else void discardDraft(draft.docId)
         }
       }
@@ -282,12 +282,11 @@ export default function App() {
   async function prepare(
     d: RecordInfo,
     voice: string,
-    pin?: string,
+    remote = false,
     resume?: ReturnType<typeof pendingMac>,
     paper = isPaper(d) && localStorage.getItem('paperNarration') !== 'off',
     next = 0,
   ) {
-    const remote = pin !== undefined
     const prior = running.current
     if (prior) {
       if (!remote || prior.remote || prior.id !== d.id) return
@@ -356,7 +355,7 @@ export default function App() {
     try {
       const lines = recordingLines(d, paper)
       const track = remote
-        ? await onMac(d, lines, voice, pin, signal, report, resume, () =>
+        ? await onMac(d, lines, voice, signal, report, resume, () =>
             notify('Mac started. You can lock your phone.'),
           )
         : await localRecording(d, lines, voice, paper, signal, report)
@@ -377,7 +376,7 @@ export default function App() {
           const draft = await pendingLocal()
           if (draft && draft.docId === d.id && !signal.aborted) {
             running.current = null
-            void prepare(d, draft.voice, undefined, undefined, draft.paper, draft.next)
+            void prepare(d, draft.voice, false, undefined, draft.paper, draft.next)
           }
         }
       }
@@ -580,8 +579,8 @@ export default function App() {
           action={(a) => show(a)}
         />
       )}
-      {(update.installing || (update.show && !modal && !panel && !prep && now.status === 'paused')) && (
-        <Updates update={update} busy={false} />
+      {((update.installing && modal !== 'settings') || (update.show && !modal && !panel)) && (
+        <Updates update={update} />
       )}
       {modal === 'add' && <Importer close={close} done={add} />}
       {modal === 'models' && (
@@ -602,7 +601,6 @@ export default function App() {
           nightPDF={nightPDF}
           setNightPDF={setNightPDF}
           update={update}
-          busy={!!prep || now.status !== 'paused'}
           offline={offline}
           models={() => show('models')}
         />
@@ -643,7 +641,7 @@ export default function App() {
               prep={prep}
               installed={packs.voice}
               models={() => show('models')}
-              prepare={(voice, pin, paper) => prepare(subject, voice, pin, undefined, paper)}
+              prepare={(voice, remote, paper) => prepare(subject, voice, remote, undefined, paper)}
               remove={() => deleteTrack(subject)}
             />
           )}

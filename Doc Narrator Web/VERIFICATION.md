@@ -1,5 +1,31 @@
 # Doc Narrator Web verification
 
+## Updating during playback or preparation and entering a Mac code
+
+Published build `0c23d8d702011962`. The private HTTPS manifest and service worker both matched the local build. The Mac check returned `{"mac":true,"pair":true,"engine":"kokoro-mlx-bf16"} 200` without a credential. The following commands ran from the web project with NARRATOR_ORIGIN set to the existing private HTTPS address. The upgrade tests use temporary loopback hosts to switch between builds without changing anyone's installed version.
+
+```sh
+npm run check && node_modules/.bin/vite build --outDir .release >/tmp/dn-approval-build.log 2>&1 && node scripts/offline.mjs .release
+LEGACY_ROOT=.private/before-bf16-b0629c33 NEW_ROOT=.release TEST_URL=http://127.0.0.1:4185 npm test -- legacy-update.spec.ts --reporter=line --output=/tmp/dn-legacy-pair > /tmp/dn-legacy-pair.log 2>&1
+mv dist .private/before-unblock-6ba9fac3 && mv .release dist && /usr/bin/python3 scripts/background.py publish
+curl -fsS "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+curl -fsS "$NARRATOR_ORIGIN/sw.js" | cmp - dist/sw.js
+LEGACY_ROOT=.private/before-bf16-b0629c33 TEST_URL="$NARRATOR_ORIGIN" npm test -- updates.spec.ts legacy-update.spec.ts --workers=2 --reporter=line --output=/tmp/dn-approval-test > /tmp/dn-approval-test.log 2>&1
+LEGACY_ROOT=.private/before-bf16-b0629c33 TEST_URL="$NARRATOR_ORIGIN" npm test -- legacy-update.spec.ts --workers=2 --reporter=line --output=/tmp/dn-approval-prep > /tmp/dn-approval-prep.log 2>&1
+PORT=4194 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4194 npm test -- reader.spec.ts --grep 'Mac job|dark theme' --reporter=line --output=/tmp/dn-approval-mac > /tmp/dn-approval-mac.log 2>&1
+PORT=4192 node scripts/serve.mjs
+xcrun simctl bootstatus 62ADEB08-D716-4CAB-8856-682AA0FBB594 -b
+xcrun simctl terminate 62ADEB08-D716-4CAB-8856-682AA0FBB594 com.apple.webapp
+node scripts/show-code.mjs 4192 | awk '/[0-9]{8}$/ {printf "%s",$NF}' | /tmp/dn-sign.jCw5IQ/ui/axe type --stdin --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594 >/dev/null 2>&1
+bash -n "Show Mac Code.command" && /usr/bin/open -a Terminal "$PWD/Show Mac Code.command"
+git diff --check
+```
+
+The candidate test reproduced the disabled update control without playback on the archived b0629c33 build. WebKit passed. Chromium paired correctly but the cleanup step reloaded too early and Unpair was hidden while a draft was still active. The test now waits for the actual progress circle to disappear after cancellation. The corrected run reported `4 passed (18.6s)` in Chromium and WebKit, covering approval while playing, incomplete installation, offline retention, legacy recovery, deferral and Settings pairing. Both browsers resumed at sentence 3 of 300 after upgrading from sentence 3. Both rejected an invalid code and accepted a fresh code while preparing audio. An additional run with a second update approved in Settings during that same draft reported `2 passed (15.3s)`. The reader tests on port 4194 reported `4 passed (1.2m)` including direct Mac pairing, real Kokoro synthesis, reload, offline playback and unpairing. The offline scenarios produced expected browser network errors.
+
+The existing iOS 26.4 simulator Home Screen app on port 4192 showed its earlier banner on first launch. I terminated the simulator web app and tapped the same icon again. The [recovery prompt](docs/iphone-update-recovery.png) appeared. I tapped **Update and reopen**, observed the six-document library and opened [Settings](docs/iphone-settings-pair.png). AXe sent a temporary simulator-only code to the focused field via standard input. Tapping **Pair with Mac** showed **Paired on this device**. I opened an imported PDF, confirmed that status in **Process on Mac**, then unpaired the test installation. The two temporary hosts and simulator were shut down. The private host remained running. A physical iPhone and the user's own pairing were not tested.
+
 ## Mac Kokoro BF16 and persistent pairing
 
 The private host serves build `6ba9fac3eb62b141`. The older Samantha measurements below are historical. All commands ran from the web project. NARRATOR_ORIGIN is the private Tailscale HTTPS origin. Tests obtain their own one-time codes without printing them. Test browser profiles were on this Mac.
