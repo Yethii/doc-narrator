@@ -13,11 +13,19 @@ import {
 } from 'lucide-react'
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
 import { player, trackFor } from '../audio/player'
+import { findMac } from '../audio/mac'
 import { voiceName, voices, localSpeakers } from '../audio/voice'
 import { Dialog, IconButton, download } from './Common'
 import packs from '../packs.json'
 export type Installed = { voice: boolean; assistant: boolean }
-export type Prep = { id: string; done: number; cancel: () => void }
+export type Prep = {
+  id: string
+  remote: boolean
+  stage: string
+  elapsed: number
+  done: number
+  cancel: () => void
+}
 type ModelsProps = {
   installed: Installed
   changed: (p: Pack, add: boolean) => void
@@ -156,11 +164,17 @@ type AudioProps = {
   close: () => void
   installed: boolean
   models: () => void
-  prepare: (voice: string) => void
+  prepare: (voice: string, pin?: string) => void
   prep?: Prep
   remove: () => void
 }
 export function AudioOptions({ doc, close, installed, models, prepare, prep, remove }: AudioProps) {
+  const [mac, setMac] = useState<{ pair: boolean }>()
+  const [pin, setPin] = useState('')
+  const [macVoice, setMacVoice] = useState(player.voice === 'system' ? 'af_heart' : player.voice)
+  useEffect(() => {
+    void findMac().then(setMac)
+  }, [])
   const [voice, setVoice] = useState(player.voice)
   const [system, setSystem] = useState(localSpeakers)
   const [native, setNative] = useState(localStorage.getItem('systemVoice') || '')
@@ -173,6 +187,7 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
   }, [])
   function select(id: string) {
     setVoice(id)
+    if (id !== 'system') setMacVoice(id)
     player.setVoice(id)
   }
   async function exportMP3() {
@@ -209,6 +224,63 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
             </button>
           )}
         </div>
+      )}
+      {!current && !doc.starter && (
+        <>
+          <p>
+            Live speech can stop at a sentence when the screen locks. Prepare a single MP3, then press
+            Play before locking.
+          </p>
+          {mac ? (
+            <div className="pack stack">
+              <strong>Mac available</strong>
+              <p>
+                Send this document’s text to your Mac for local processing. Keep the Mac window open.
+                Return here to save the recording within an hour of completion.
+              </p>
+              <select
+                className="native-voice"
+                aria-label="Mac voice"
+                value={macVoice}
+                onChange={(e) => setMacVoice(e.target.value)}
+              >
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} · {v.locale}
+                  </option>
+                ))}
+              </select>
+              {mac.pair && (
+                <label>
+                  Code from Show Mac Code.command
+                  <input
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={8}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
+                  />
+                </label>
+              )}
+              <button
+                className="primary fill"
+                disabled={!!prep || (mac.pair && pin.length !== 8)}
+                onClick={() => prepare(macVoice, pin)}
+              >
+                <Cpu />
+                {doc.audioVoice ? 'Replace audio on Mac' : 'Prepare on Mac'}
+              </button>
+            </div>
+          ) : (
+            <details className="mac-help">
+              <summary>Prepare on Mac</summary>
+              <p>
+                Run Install on iPhone.command on your Mac with Tailscale connected on both devices.
+                Reopen this panel for the Mac option. You can still prepare on this device offline.
+              </p>
+            </details>
+          )}
+        </>
       )}
       <h3>{doc.audioVoice ? 'Voice for new recordings' : 'Narration voice'}</h3>
       <div className="voice-list">
@@ -253,18 +325,18 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
       )}
       {current ? (
         <div className="stack">
-          <p>Keep this app in front while the recording is prepared.</p>
-          <progress value={prep.done} max={1} />
+          <p>
+            {prep.stage} · {prep.elapsed}s ·{' '}
+            {prep.remote ? 'Keep your Mac running.' : 'Keep this app open.'}
+          </p>
+          <progress value={prep.done || undefined} max={1} />
           <button className="soft-btn" onClick={prep.cancel}>
             Cancel preparation
           </button>
         </div>
       ) : installed && voice !== 'system' ? (
         <>
-          <p>
-            For screen-off playback, prepare all sentences before locking the phone. Keep the app open
-            until preparation finishes.
-          </p>
+          <p>Prepare on this device offline. Keep the app open until the recording is saved.</p>
           <button
             className="primary fill"
             disabled={!!prep || doc.audioVoice === voice}
@@ -297,9 +369,73 @@ export function AudioOptions({ doc, close, installed, models, prepare, prep, rem
     </Dialog>
   )
 }
+function Updates({ busy }: { busy: boolean }) {
+  const [state, setState] = useState('')
+  const [pending, setPending] = useState<ServiceWorker>()
+  useEffect(() => {
+    navigator.serviceWorker
+      ?.getRegistration()
+      .then((r) => {
+        if (r?.waiting) setPending(r.waiting)
+      })
+      .catch(() => {})
+  }, [])
+  async function check() {
+    setState('Checking for updates…')
+    try {
+      const reg = await navigator.serviceWorker.getRegistration()
+      if (!reg) throw Error()
+      await reg.update()
+      const next = reg.waiting || reg.installing
+      if (!next) {
+        setState('You have the latest version.')
+        return
+      }
+      const changed = () => {
+        if (next.state === 'installed') {
+          setPending(next)
+          setState('Update ready.')
+        } else if (next.state === 'redundant') setState('Update failed. Reconnect and try again.')
+        else if (next.state === 'activated') setState('Update installed. Reopen the app.')
+        else setState('Downloading update…')
+      }
+      changed()
+      next.addEventListener('statechange', changed)
+    } catch {
+      setState('Connect to your Mac and run Install on iPhone to check for updates.')
+    }
+  }
+  function apply() {
+    if (!pending || busy) return
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true })
+    pending.postMessage('activate-update')
+    setState('Installing update…')
+  }
+  return (
+    <>
+      <button
+        className="soft-btn"
+        disabled={pending ? busy : state.endsWith('…')}
+        onClick={pending ? apply : check}
+      >
+        {pending ? 'Update and reopen' : 'Check for updates'}
+      </button>
+      {pending && busy ? (
+        <p>Pause playback and finish preparing audio first.</p>
+      ) : (
+        state && <p role="status">{state}</p>
+      )}
+    </>
+  )
+}
 export function Settings({
   font,
   resize,
+  continuous,
+  setContinuous,
+  nightPDF,
+  setNightPDF,
+  busy,
   theme,
   setTheme,
   close,
@@ -308,6 +444,11 @@ export function Settings({
 }: {
   font: number
   resize: (n: number) => void
+  continuous: boolean
+  setContinuous: (v: boolean) => void
+  nightPDF: boolean
+  setNightPDF: (v: boolean) => void
+  busy: boolean
   theme: string
   setTheme: (s: string) => void
   close: () => void
@@ -339,10 +480,24 @@ export function Settings({
             </button>
           ))}
         </div>
+        <label>PDF pages</label>
+        <div className="tabs">
+          <button className={continuous ? 'current' : ''} onClick={() => setContinuous(true)}>
+            Vertical scroll
+          </button>
+          <button className={!continuous ? 'current' : ''} onClick={() => setContinuous(false)}>
+            Single page
+          </button>
+        </div>
+        <label className="night-option">
+          <input type="checkbox" checked={nightPDF} onChange={(e) => setNightPDF(e.target.checked)} />{' '}
+          Darken PDF pages in dark mode
+        </label>
         <button className="soft-btn" onClick={models}>
           <Cpu />
           Offline models
         </button>
+        <Updates busy={busy} />
         <h3>Install on iPhone or iPad</h3>
         <p>
           Open this address in Safari, choose Share, then Add to Home Screen. Open the new app while

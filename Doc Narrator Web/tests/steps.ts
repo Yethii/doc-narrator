@@ -12,6 +12,6 @@ export async function ready(p: Page) {
   await p.evaluate(() => document.fonts.ready)
 }
 export async function nav(p: Page, name: string) {
-  if (await button(p, 'Open menu').isVisible()) await button(p, 'Open menu').click()
-  await p.locator('aside').getByRole('button', { name, exact: true }).click()
+  if (await button(p, 'Open menu').isVisible()) await button(p, 'Open menu').tap()
+  await p.locator('aside').getByRole('button', { name, exact: true }).tap()
 }

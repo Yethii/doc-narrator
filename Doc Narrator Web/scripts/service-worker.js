@@ -1,5 +1,8 @@
 const version = 'narrator-__VERSION__'
 const assets = __ASSETS__
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate-update') event.waitUntil(self.skipWaiting())
+})
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {

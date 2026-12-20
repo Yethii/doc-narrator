@@ -22,12 +22,14 @@ type Line = { runs: Fragment[]; label: string }
 export async function parsePDF(blob: Blob, title: string, update?: (s: string) => void) {
   const pdf = await openPDF(blob)
   const pages: Line[][] = []
+  const pageRatios: number[] = []
   const repeat = new Map<string, number>()
   try {
     for (let n = 1; n <= pdf.numPages; n++) {
       update?.('Reading page ' + n + ' of ' + pdf.numPages)
       const page = await pdf.getPage(n)
       const view = page.getViewport({ scale: 1 })
+      pageRatios.push(view.width / view.height)
       const { items } = await page.getTextContent()
       const lines: Line[] = []
       let runs: Fragment[] = []
@@ -124,7 +126,7 @@ export async function parsePDF(blob: Blob, title: string, update?: (s: string) =
       }
       finish()
     })
-    return makeDoc(title, 'PDF', parts, { pageCount: pdf.numPages })
+    return makeDoc(title, 'PDF', parts, { pageCount: pdf.numPages, pageRatios })
   } finally {
     await pdf.loadingTask.destroy()
   }

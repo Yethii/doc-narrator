@@ -44,5 +44,8 @@
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "vite": "^8.4.4"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.31.1"
   }
 }

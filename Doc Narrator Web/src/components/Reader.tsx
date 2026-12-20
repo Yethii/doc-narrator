@@ -29,11 +29,24 @@ type Props = {
   now: PlayerView
   back: () => void
   action: (v: ReaderAction) => void
+  continuous: boolean
   font: number
 }
-export function Reader({ doc, now, back, action, font }: Props) {
+export function Reader({ doc, now, back, action, font, continuous }: Props) {
   const [pdf, setPdf] = useState(doc.kind === 'PDF')
   const [page, setPage] = useState(doc.parts[doc.pos]?.page || 1)
+  const [target, setTarget] = useState({ page, focus: true })
+  function go(n: number, focus = false) {
+    setPage(n)
+    setTarget({ page: n, focus })
+  }
+  const lastLayout = useRef(continuous)
+  useEffect(() => {
+    if (lastLayout.current !== continuous) {
+      lastLayout.current = continuous
+      go(page)
+    }
+  }, [continuous, page])
   const [find, setFind] = useState(false),
     [q, setQ] = useState('')
   const [match, setMatch] = useState(0)
@@ -60,7 +73,7 @@ export function Reader({ doc, now, back, action, font }: Props) {
   const pane = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (pdf) {
-      setPage(active.page || 1)
+      go(active.page || 1, true)
       return
     }
     const el = pane.current?.querySelector<HTMLElement>('[data-current="true"]')
@@ -75,7 +88,7 @@ export function Reader({ doc, now, back, action, font }: Props) {
     const next = (n + hits.length) % hits.length
     setMatch(next)
     player.jump(hits[next], false)
-    if (pdf) setPage(doc.parts[hits[next]].page || 1)
+    if (pdf) go(doc.parts[hits[next]].page || 1, true)
   }
   return (
     <section className="reader">
@@ -145,14 +158,14 @@ export function Reader({ doc, now, back, action, font }: Props) {
         <div className="pdf-bar controls">
           <button className="soft-btn" onClick={() => setPdf(!pdf)}>
             {pdf ? <BookOpen /> : <FileText />}
-            {pdf ? 'Reading view' : 'Original PDF'}
+            {pdf ? 'Open reading view' : 'Open original PDF'}
           </button>
           {pdf && (
             <>
-              <IconButton label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              <IconButton label="Previous page" disabled={page <= 1} onClick={() => go(page - 1)}>
                 <ChevronLeft />
               </IconButton>
-              <Choice label="Page" value={String(page)} onChange={(v) => setPage(Number(v))}>
+              <Choice label="Page" value={String(page)} onChange={(v) => go(Number(v))}>
                 {Array.from({ length: doc.pageCount! }, (_, i) => (
                   <option value={i + 1} key={i}>
                     Page {i + 1} of {doc.pageCount}
@@ -162,7 +175,7 @@ export function Reader({ doc, now, back, action, font }: Props) {
               <IconButton
                 label="Next page"
                 disabled={page >= doc.pageCount!}
-                onClick={() => setPage(page + 1)}
+                onClick={() => go(page + 1)}
               >
                 <ChevronRight />
               </IconButton>
@@ -173,7 +186,14 @@ export function Reader({ doc, now, back, action, font }: Props) {
       <div className={'pages ' + (pdf ? 'original' : '')} ref={pane}>
         {pdf ? (
           <Suspense fallback={<Busy />}>
-            <PDF doc={doc} page={page} index={index} jump={(i) => player.jump(i, true)} />
+            <PDF
+              doc={doc}
+              target={target}
+              continuous={continuous}
+              onPage={setPage}
+              index={index}
+              jump={(i) => player.jump(i, true)}
+            />
           </Suspense>
         ) : (
           <article className="prose" style={{ fontSize: font + 'px' }}>

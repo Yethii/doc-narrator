@@ -20,7 +20,10 @@ export default defineConfig({
         timeout: 60000,
       },
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium', viewport: { width: 1440, height: 970 } } },
+    {
+      name: 'chromium',
+      use: { browserName: 'chromium', hasTouch: true, viewport: { width: 1440, height: 970 } },
+    },
     {
       name: 'webkit',
       use: {

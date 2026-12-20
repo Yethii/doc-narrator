@@ -33,6 +33,7 @@ export type RecordInfo = {
   art: number
   parts: Segment[]
   pageCount?: number
+  pageRatios?: number[]
   url?: string
   pos: number
   finished: boolean
@@ -65,6 +66,29 @@ export const db = openDB<LibraryDB>('doc-narrator', 2, {
 })
 
 export const keyFor = (pack: Pack) => pack + '-' + packs[pack].base.split('/').at(-2)
+// Stream one IndexedDB chunk at a time into ONNX's input buffer. No second 92 MB Blob.
+export async function voiceFiles(report: (phase: string) => void) {
+  const database = await db,
+    key = keyFor('voice')
+  const files = await database.get('packs', key)
+  if (!files) throw Error('Install Kokoro in Offline models first.')
+  const result: Record<string, ArrayBuffer> = {}
+  for (const [path, size] of packs.voice.files) {
+    const name = String(path).split('/').pop()!
+    const data = new Uint8Array(Number(size))
+    let offset = 0
+    for (let i = 0; i < files[name]; i++) {
+      report('Loading voice · ' + (i + 1) + ' of ' + files[name])
+      const bytes = await database.get('chunks', key + '/' + name + '/' + i)
+      if (!bytes) break
+      data.set(new Uint8Array(bytes), offset)
+      offset += bytes.byteLength
+    }
+    if (offset !== data.length) throw Error('Incomplete voice pack. Reinstall Kokoro.')
+    result[name] = data.buffer
+  }
+  return result
+}
 export async function model(pack: Pack) {
   const database = await db
   const key = keyFor(pack)

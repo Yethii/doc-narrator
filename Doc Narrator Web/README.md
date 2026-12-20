@@ -19,6 +19,26 @@ The Mac, the phone, Safari and the installed app can have separate storage. Inst
 
 An alternative installation uses the contents of the generated build folder on an HTTPS static host at the site root. Preserve JavaScript, WebAssembly and audio MIME types. The host must allow the large model files. No public hosting is needed.
 
+## Updating an existing Home Screen app
+
+Keep the existing icon. With Tailscale connected to the same Mac, open Doc Narrator while the Mac's private server is running. On older builds, leave the app open while it downloads the update, close Doc Narrator and any tabs for that address, then reopen it. **Settings → Check for updates → Update and reopen** does this from inside the new build. Updates keep the same library and installed models. Deleting the app or clearing its data can erase them.
+
+## Reading PDFs
+
+Dark appearance and continuous vertical scrolling are the defaults. This update migrates the old automatic Light setting to Dark. Pick an appearance under **Settings** to keep it across restarts. **Reading settings → PDF pages** switches between vertical scrolling and single pages. **Darken PDF pages** applies a color filter in dark mode. Turn it off for documents where original colors matter.
+
+**Open reading view** switches to reflowed text. **Open original PDF** returns to the printed layout. Scrolling updates the page menu independently of narration. Tap the text to start playback there. Only nearby pages are rendered to limit memory use.
+
+## Preparing audio on a Mac
+
+1. Leave **Install on iPhone.command** running with Tailscale connected. Use the existing window if one is already serving the app. This launcher keeps the Mac awake while the server runs. Keep a laptop lid open.
+2. In the reader, choose **Prepare audio** and a Mac voice. If prompted, enter the eight digits from the Mac window or double-click **Show Mac Code.command** on that Mac. Select **Prepare on Mac**. A phone voice pack is optional for this path.
+3. Once the Mac accepts the job, you can switch apps or lock your phone. Reopen Doc Narrator while connected within an hour of completion to save the MP3. Wait for **Audio saved**. Press Play and then lock your screen. After saving, playback uses the device copy offline.
+
+The phone sends extracted text and the voice choice to your own Mac through the same private HTTPS address, only when you choose Mac preparation. Native ONNX Runtime runs Kokoro with the installed model files. The Mac holds one job at a time in memory. It discards the result when the app confirms saving, after cancellation reaches the Mac, or after an hour. Closing the server ends the job. If the phone is disconnected during cancellation, the Mac may finish and wait for expiry. The Mac accepts up to 15,000 sentences and 450,000 characters per job, subject to a 2 MB request limit. Restrict Tailscale access to trusted devices and keep the code private. The code lasts for that server session.
+
+To keep everything on the phone, install Kokoro, select an on-device voice and tap **Prepare audio** in the voice panel. Keep the app in front. Progress shows startup, sentence count, elapsed time and saving. If the local worker stops reporting for 90 seconds while the app is active, the interface reports the stall. Live speech still needs the browser to advance between sentences. Use the saved recording for screen-off listening.
+
 ## Send files from other apps
 
 **Once on iPhone** — Start the updated app while connected to the Mac. If you still see the old library, close all Doc Narrator windows and reopen it. Choose **iPhone setup → Download iPhone shortcut**, open **Send to Doc Narrator.shortcut** in Files, then tap **Add Shortcut**. You can also AirDrop the signed file from the Mac's `public` folder. Only install shortcuts from a source you trust.
@@ -29,7 +49,7 @@ The shortcut archives the selection, encodes it and replaces the local clipboard
 
 **Manage copies** — The library shows the size of each original file. Tap **…** to see its name and any separate saved recording size, **Save a copy** to export, or **Delete document → Confirm deletion** to remove the library copy and its associated data. Sizes exclude indexes, extracted text, cached app files and models. Deletion leaves external originals and clipboard contents alone.
 
-Browsers that support installed web share targets can deliver selections directly through the service worker. The local server rejects POSTs. The optional shortcut is already signed and bundled. Rebuilding the web app does not contact Apple. The generator in `scripts/shortcut.py` creates an unsigned workflow only.
+Browsers that support installed web share targets can deliver selections directly through the service worker. The server rejects file shares that reach it directly. Only the optional Mac narration endpoint accepts text requests. The optional shortcut is already signed and bundled. Rebuilding the web app does not contact Apple. The generator in `scripts/shortcut.py` creates an unsigned workflow only.
 
 ## On-device audio and AI
 
@@ -51,7 +71,7 @@ npm run build
 npm start
 ```
 
-The model preparation script fetches pinned files from [Kokoro v1 ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and [Qwen3 GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF), and checks their SHA-256 digests. Existing verified copies are reused. Model files and build output stay out of Git. The app serves all JavaScript, fonts, PDF resources, speech and language runtimes from the same origin. The service worker saves those resources for offline use. Downloaded model bytes are verified and stored in chunks in IndexedDB. No document upload endpoint is present.
+The model preparation script fetches pinned files from [Kokoro v1 ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and [Qwen3 GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF), and checks their SHA-256 digests. Existing verified copies are reused. Model files and build output stay out of Git. The app serves all JavaScript, fonts, PDF resources, speech and language runtimes from the same origin. The service worker saves those resources for offline use. Downloaded model bytes are verified and stored in chunks in IndexedDB. Mac narration accepts extracted text. Original files stay in the browser.
 
 For development use `npm run dev`. Test offline behavior against a production build. `npm run art` regenerates the illustrations and icons. `npm run bake` regenerates sample recordings in Chromium after the model files have been prepared.
 

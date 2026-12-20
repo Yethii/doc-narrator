@@ -1,3 +1,4 @@
+import { macAudio } from './mac-audio.mjs'
 import { createServer } from 'node:http'
 import { createReadStream, statSync, existsSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
@@ -10,6 +11,7 @@ const root = process.env.WEB_ROOT
 const port = Number(process.env.PORT || 4185)
 const address = 'http://127.0.0.1:' + port + '/'
 if (!existsSync(join(root, 'sw.js'))) throw Error('Build the app with npm run build first.')
+const mac = macAudio(root, new URL(address))
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -31,6 +33,13 @@ const server = createServer((req, res) => {
   const fail = (status) => {
     res.writeHead(status)
     res.end()
+  }
+  if (req.url === '/api/narration') {
+    mac.handle(req, res).catch(() => {
+      if (!res.headersSent) fail(500)
+      else res.destroy()
+    })
+    return
   }
   if (!['GET', 'HEAD'].includes(req.method)) return fail(405)
   let pathname
@@ -73,6 +82,7 @@ const server = createServer((req, res) => {
 })
 server.on('error', async (e) => {
   if (
+    !process.env.NARRATOR_ORIGIN &&
     e.code === 'EADDRINUSE' &&
     (await fetch(address, { method: 'HEAD' })).headers.get('X-Doc-Narrator') === 'local'
   ) {
@@ -82,6 +92,7 @@ server.on('error', async (e) => {
   throw e
 })
 server.listen(port, '127.0.0.1', () => {
+  mac.announce()
   console.log('Doc Narrator is running at ' + address + '   Press Control-C to stop.')
   open()
 })

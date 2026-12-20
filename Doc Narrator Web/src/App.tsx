@@ -37,6 +37,7 @@ import { makeDoc, parseText } from './data/parse'
 import { receiveShare } from './data/share'
 import { seed } from './data/samples'
 import { player } from './audio/player'
+import { onMac, pendingMac, clearMac } from './audio/mac'
 import { Synth } from './audio/voice'
 type Modal = ReaderAction | 'add' | 'models' | ''
 const links = [
@@ -59,7 +60,9 @@ export default function App() {
   const [target, setTarget] = useState(''),
     [markIndex, setMarkIndex] = useState(0)
   const [packs, setPacks] = useState<Installed>({ voice: false, assistant: false })
-  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'Light')
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'Dark')
+  const [continuous, setContinuous] = useState(localStorage.getItem('pageLayout') !== 'single')
+  const [nightPDF, setNightPDF] = useState(localStorage.getItem('nightPDF') !== 'off')
   const [font, setFont] = useState(Number(localStorage.getItem('size')) || 21)
   const [notification, notify] = useState('')
   const [prep, setPrep] = useState<Prep>()
@@ -146,6 +149,12 @@ export default function App() {
           notify('Could not save this share. ' + message(e))
         }
       }
+      const job = pendingMac()
+      if (job) {
+        const item = latest.current.find((d) => d.id === job.docId)
+        if (item) void prepare(item, job.voice, '', job)
+        else clearMac(job.id)
+      }
       setLoaded(true)
     }
     init().catch((e) => setFatal(message(e)))
@@ -168,8 +177,18 @@ export default function App() {
   }, [])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    localStorage.setItem('theme', theme)
+    document
+      .querySelector('meta[name=theme-color]')
+      ?.setAttribute(
+        'content',
+        getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+      )
   }, [theme])
+  useEffect(() => {
+    localStorage.setItem('pageLayout', continuous ? 'continuous' : 'single')
+    localStorage.setItem('nightPDF', nightPDF ? 'on' : 'off')
+    document.documentElement.dataset.nightPdf = nightPDF ? 'on' : 'off'
+  }, [continuous, nightPDF])
   useEffect(() => {
     localStorage.setItem('size', String(font))
   }, [font])
@@ -240,32 +259,71 @@ export default function App() {
   function packChanged(p: Pack, value: boolean) {
     setPacks((prev) => ({ ...prev, [p]: value }))
     if (p === 'voice') {
-      if (!value) prep?.cancel()
+      if (!value && !prep?.remote) prep?.cancel()
       player.setVoice(value ? 'af_heart' : 'system')
     }
   }
-  async function prepare(d: RecordInfo, voice: string) {
+  async function prepare(
+    d: RecordInfo,
+    voice: string,
+    pin?: string,
+    resume?: ReturnType<typeof pendingMac>,
+  ) {
     if (prep) return
     close()
     player.pause()
     player.releaseVoice()
+    const remote = pin !== undefined
     const engine = new Synth()
-    let canceled = false
+    const controller = new AbortController()
+    const signal = controller.signal
+    const started = Date.now()
+    let finished = false,
+      lock: WakeLockSentinel | undefined
     const cancel = () => {
-      canceled = true
+      controller.abort()
       engine.close()
+      const job = pendingMac()
+      if (remote && job?.docId === d.id) clearMac(job.id)
     }
-    setPrep({ id: d.id, done: 0, cancel })
-    let lock: WakeLockSentinel | undefined
+    const report = (done: number, stage: string) => {
+      if (!signal.aborted)
+        setPrep({
+          id: d.id,
+          remote,
+          done,
+          stage,
+          elapsed: Math.floor((Date.now() - started) / 1000),
+          cancel,
+        })
+    }
+    report(0, remote ? 'Connecting to Mac' : 'Starting voice worker')
+    const timer = setInterval(
+      () => setPrep((p) => p && { ...p, elapsed: Math.floor((Date.now() - started) / 1000) }),
+      1000,
+    )
+    if (!remote)
+      void navigator.wakeLock
+        ?.request('screen')
+        .then((value) => {
+          if (finished) void value.release()
+          else lock = value
+        })
+        .catch(() => {})
     try {
-      lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
-      if (canceled) return
-      const track = await engine.speak(
-        voice,
-        d.parts.map((p) => p.text),
-        (done) => setPrep({ id: d.id, done, cancel }),
-      )
+      const track = remote
+        ? await onMac(d, voice, pin, signal, report, resume)
+        : await engine.speak(
+            voice,
+            d.parts.map((p) => p.text),
+            report,
+          )
+      if (signal.aborted) return
+      report(1, 'Saving audio')
       const changes = await addTrack(d.id, track)
+      const job = pendingMac()
+      if (remote && job?.docId === d.id) clearMac(job.id)
+      if (signal.aborted) return
       patch(d.id, changes, false)
       if (player.get().id === d.id)
         await player.select(
@@ -273,10 +331,12 @@ export default function App() {
           false,
           true,
         )
-      notify('Audio saved. Press Play to listen.')
+      notify('Audio saved. Press Play before locking your phone.')
     } catch (e) {
-      if (!canceled) notify('Could not prepare audio. ' + message(e))
+      if (!signal.aborted) notify('Could not prepare audio. ' + message(e))
     } finally {
+      finished = true
+      clearInterval(timer)
       engine.close()
       void lock?.release()
       setPrep(undefined)
@@ -411,15 +471,28 @@ export default function App() {
         </>
       )}
       {doc && (
-        <Reader key={doc.id} doc={doc} now={now} back={back} font={font} action={(a) => show(a)} />
+        <Reader
+          key={doc.id}
+          doc={doc}
+          now={now}
+          back={back}
+          continuous={continuous}
+          font={font}
+          action={(a) => show(a)}
+        />
       )}
       {prep && (
         <div className="prep controls">
           <Busy />
           <div className="grow">
-            <b>Preparing audio · {Math.floor(prep.done * 100)}%</b>
-            <small>Keep the app open</small>
-            <progress value={prep.done} max={1} />
+            <b>{prep.stage}</b>
+            <small>
+              {prep.done > 0 && prep.done < 1
+                ? (prep.done < 0.01 ? '<1' : Math.floor(prep.done * 100)) + '% · '
+                : ''}
+              {prep.elapsed}s · {prep.remote ? 'Keep Mac on' : 'Keep app open'}
+            </small>
+            <progress value={prep.done || undefined} max={1} />
           </div>
           <IconButton label="Cancel preparation" onClick={prep.cancel}>
             <X />
@@ -436,7 +509,15 @@ export default function App() {
           font={font}
           resize={setFont}
           theme={theme}
-          setTheme={setTheme}
+          setTheme={(v) => {
+            localStorage.setItem('appearance', v)
+            setTheme(v)
+          }}
+          continuous={continuous}
+          setContinuous={setContinuous}
+          nightPDF={nightPDF}
+          setNightPDF={setNightPDF}
+          busy={!!prep || now.status !== 'paused'}
           offline={offline}
           models={() => show('models')}
         />
@@ -476,7 +557,7 @@ export default function App() {
               prep={prep}
               installed={packs.voice}
               models={() => show('models')}
-              prepare={(voice) => prepare(subject, voice)}
+              prepare={(voice, pin) => prepare(subject, voice, pin)}
               remove={() => deleteTrack(subject)}
             />
           )}

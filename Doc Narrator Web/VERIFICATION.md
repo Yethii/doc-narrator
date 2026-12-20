@@ -1,8 +1,61 @@
 # Doc Narrator Web verification
 
-## Local sharing release
+## Reader and narration release
 
-The Mac launcher serves build `7f2e1e55bc7a1e86` on port 4185. Commands run in the web project included
+Build `6b971cceaf90cfdf` was served on the existing private Tailscale HTTPS address. The existing iPhone launcher was already forwarding to port 4185. The local server was restarted in paired mode at that port without changing the phone URL. New iPhone launcher sessions use an independent loopback listener at port 4186 and preserve the private HTTPS port 9443.
+
+```sh
+npm install --no-audit --no-fund --save-optional onnxruntime-node@1.31.1
+bash -n 'Install on iPhone.command'
+bash -n 'Show Mac Code.command'
+printf '\n' | './Show Mac Code.command' | grep -Eq '[0-9]{8}'
+npm run check
+node_modules/.bin/vite build --outDir .private/iphone-fix
+node scripts/offline.mjs .private/iphone-fix
+mv dist .private/pre-dictionary && mv .private/iphone-fix dist
+curl -fsS "$NARRATOR_ORIGIN/sw.js" | head -c 44
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --reporter=line --output=/tmp/dn-final-iphone
+```
+
+The private origin variable held the existing Tailscale Serve HTTPS origin. The launchers passed syntax checks and the Mac helper displayed an eight-digit code. Type checking and production build passed. The private endpoint returned the release version above.
+
+The final Playwright suite returned `18 passed (2.5m)`. Chromium and WebKit both exercised the 12-page vertical reader, page selection, single-page mode, appearance persistence, the update check, and offline import, audio and document management. Both used the actual Mac pairing helper over HTTPS, submitted three sentences, reloaded during the job, received the recording, disconnected, played all three sentences and exported the MP3. The phone-style tests installed both packs and ran offline speech, recording and Qwen. A separate 151-sentence run held the wake-lock promise open, observed progress beyond sentence one and canceled. It tested startup and cancellation only.
+
+### Update and playback checks
+
+The previous version initially opened in Light. An isolated Chromium profile imported a document on the existing HTTPS site, waited for the new worker, closed and reopened the site and displayed the same text in Dark. The new Settings update control also installed a staged update in Chromium and WebKit and retained Sepia. The first upgrade probe had checked before publication. The rerun waited for publication and worker installation. A test that classified all HTTPS requests as external needed to compare origins to handle the private HTTPS server. WebKit mouse coordinates also landed outside the page on the old and new releases, so the touch tests use actual tap events.
+
+In the iPhone 17 Pro iOS 26.4 simulator, Safari initially loaded the previous light library. Closing and reopening Safari loaded Dark. I installed Kokoro on the simulator, entered five sentences and tried local preparation. The original run stalled and the new watchdog surfaced the error after 90 seconds. Providing the complete WASM buffer alone did not resolve it. A temporary browser diagnostic showed ONNX loading successfully and a TypeError from the pronunciation dictionary loader on a stream without an async iterator. With the compatibility implementation, that same diagnostic produced speech.
+
+In the actual simulator reader, **Reading settings → Check for updates → Update and reopen** installed the final build, keeping the document and Kokoro pack. Tapping the local Prepare audio button then showed [progress through the five sentences](docs/iphone-preparing.png) and saved a 13-second recording. I started playback on sentence one and locked the simulator. After unlocking, it had reached sentence five at the end. On a second run I unlocked sooner and saw [sentence four playing at 0:09](docs/iphone-after-unlock.png). These are playback position and UI checks. I did not record the speaker output.
+
+Commands used for the iOS checks included the following. The AXe testing utility was in the temporary test directory.
+
+```sh
+xcrun simctl bootstatus 62ADEB08-D716-4CAB-8856-682AA0FBB594 -b
+xcrun simctl openurl 62ADEB08-D716-4CAB-8856-682AA0FBB594 http://127.0.0.1:4185/
+xcrun simctl terminate 62ADEB08-D716-4CAB-8856-682AA0FBB594 com.apple.mobilesafari
+xcrun simctl openurl 62ADEB08-D716-4CAB-8856-682AA0FBB594 http://127.0.0.1:4185/
+cd /tmp/dn-sign.jCw5IQ
+./ui/axe tap -x 266 -y 91 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 200 -y 664 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 200 -y 664 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 251 -y 752 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 209 --start-y 703 --end-x 213 --end-y 181 --duration 0.35 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 200 -y 670 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe tap -x 200 -y 708 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button lock --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe button home --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+./ui/axe swipe --start-x 199 --start-y 870 --end-x 200 --end-y 225 --duration 0.22 --udid 62ADEB08-D716-4CAB-8856-682AA0FBB594
+xcrun simctl io 62ADEB08-D716-4CAB-8856-682AA0FBB594 screenshot /tmp/dn-shortcut.png
+xcrun simctl shutdown 62ADEB08-D716-4CAB-8856-682AA0FBB594
+```
+
+No physical iPhone, long-book completion, lock-screen control buttons, new Finder launch of the private tunnel or installed Home Screen mode was verified. The Mac path was exercised over the already running private tunnel from browser profiles on the Mac. The simulator used localhost for the on-device test. A short native renderer benchmark took 2.75 seconds including startup for 9.1 seconds of audio. It does not predict performance on a full book.
+
+## Prior local sharing release
+
+The Mac launcher previously served build `7f2e1e55bc7a1e86` on port 4185. Commands run in the web project included
 
 ```sh
 python3 scripts/shortcut.py
