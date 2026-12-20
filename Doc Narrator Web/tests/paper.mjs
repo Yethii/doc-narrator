@@ -47,6 +47,8 @@ try {
     await p.screenshot({ path: 'test-results/dn-arxiv' + page + '.png' })
   }
   if (process.env.RECORD) {
+    const { recordingLines } = await import('../src/audio/paper.ts')
+    const lines = recordingLines(doc, true)
     await p.getByLabel('Page', { exact: true }).selectOption('1')
     await tap('Process on Mac')
     await p
@@ -58,7 +60,7 @@ try {
       )
     const voice = await p.getByLabel('Mac voice').inputValue()
     console.log('Mac voice', voice, 'paper', await p.getByLabel('Paper narration').isChecked())
-    if (voice !== 'mac_samantha') throw Error('Fast voice unavailable')
+    if (voice !== 'af_heart') throw Error('Kokoro Heart unavailable')
     const started = Date.now()
     const submitted = p.waitForRequest(
       (req) =>
@@ -67,7 +69,8 @@ try {
         req.postDataJSON()?.action === 'start',
     )
     await tap('Prepare on Mac')
-    const { lines } = (await submitted).postDataJSON()
+    const envelope = (await submitted).postDataJSON()
+    if (!envelope.box || envelope.lines || envelope.title) throw Error('Expected encrypted content')
     await p.waitForFunction(() => !!localStorage.getItem('macRecording'))
     await p.reload()
     await p.locator('.prep').waitFor()
@@ -111,7 +114,7 @@ try {
     await tap('Audio options')
     const download = p.waitForEvent('download')
     await tap('Save MP3')
-    await (await download).saveAs('test-results/SkyJEPA.mp3')
+    await (await download).delete()
     await tap('Close')
     const i = doc.parts.findIndex((x) => x.page === 2)
     await p
@@ -136,6 +139,10 @@ try {
       .tap()
     await p.getByRole('button', { name: 'Play', exact: true }).waitFor({ timeout: 45000 })
     console.log('Finished after conclusion', await p.locator('.timeline').innerText())
+    await p.context().setOffline(false)
+    await tap('Process on Mac')
+    await tap('Unpair')
+    await p.getByLabel('Code from Show Mac Code.command').waitFor()
   }
 } finally {
   await b.close()

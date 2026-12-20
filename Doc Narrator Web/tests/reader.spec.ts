@@ -80,23 +80,31 @@ test('Mac job survives page reload, then plays as a single offline MP3', async (
     .fill('The boat was green. It carried three apples. The sun was setting behind the hills.')
   await button(p, 'Add to library').tap()
   await button(p, 'Process on Mac').tap()
-  if (process.env.TEST_URL?.startsWith('https:'))
-    await expect(p.getByLabel('Mac voice')).toHaveValue('mac_samantha')
+  await expect(p.getByLabel('Mac voice')).toHaveValue('af_heart')
+  await expect(p.getByRole('dialog')).toContainText('Kokoro 82M · BF16')
+  await expect(p.getByLabel('Mac voice').locator('option')).toHaveCount(4)
   await expect(button(p, 'Prepare on Mac')).toBeVisible()
   await p.screenshot({ path: info.outputPath('mac.png') })
   const input = p.getByLabel('Code from Show Mac Code.command')
   if (await input.isVisible()) {
-    const code = execFileSync(process.execPath, ['scripts/show-code.mjs'], { encoding: 'utf8' }).match(
-      /[0-9]{8}/,
-    )?.[0]
+    const code = execFileSync(
+      process.execPath,
+      [
+        'scripts/show-code.mjs',
+        process.env.TEST_URL!.startsWith('https:') ? '4186' : new URL(process.env.TEST_URL!).port,
+      ],
+      { encoding: 'utf8' },
+    ).match(/[0-9]{8}/)?.[0]
     if (!code) throw Error('Start the Mac helper before testing paired narration.')
     await input.fill(code)
   }
-  const sent = p.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/narration'))
+  const sent = p.waitForRequest(
+    (req) => req.url().endsWith('/api/narration') && req.postDataJSON()?.action === 'start',
+  )
   await button(p, 'Prepare on Mac').tap()
   const body = (await sent).postDataJSON()
-  expect(body.lines).toHaveLength(3)
-  expect(body).not.toHaveProperty('title')
+  expect(Object.keys(body).sort()).toEqual(['action', 'box', 'id'])
+  expect(Buffer.from(body.box, 'base64').includes(Buffer.from('boat was green'))).toBe(false)
   await p.waitForFunction(() => localStorage.getItem('macRecording') !== null)
   await p.reload()
   await expect(p.locator('.voice-btn')).toContainText('Saved audio', { timeout: 60000 })
@@ -112,6 +120,22 @@ test('Mac job survives page reload, then plays as a single offline MP3', async (
   const download = p.waitForEvent('download')
   await button(p, 'Save MP3').tap()
   await (await download).saveAs(info.outputPath('native.mp3'))
+  await button(p, 'Close').tap()
+  await p.context().setOffline(false)
+  await p.reload()
+  await button(p, 'Process on Mac').tap()
+  await expect(p.getByText('Paired on this device')).toBeVisible()
+  await expect(input).toHaveCount(0)
+  await p.getByLabel('Mac voice').selectOption('bf_emma')
+  await button(p, 'Replace audio on Mac').tap()
+  await expect(p.locator('.voice-btn')).toContainText('Emma', { timeout: 60000 })
+  await button(p, 'Play').tap()
+  await expect(p.locator('.status-line')).toContainText('Sentence 2')
+  expect(await p.evaluate(() => navigator.mediaSession?.metadata?.title)).toBe('Audio')
+  await button(p, 'Pause').tap()
+  await button(p, 'Process on Mac').tap()
+  await button(p, 'Unpair').tap()
+  await expect(input).toBeVisible()
 })
 
 test('on-device preparation runs with a pending wake request and shows sub-percent progress', async ({
@@ -168,9 +192,14 @@ test('on-device preparation runs with a pending wake request and shows sub-perce
       await button(p, 'Retry Mac connection')
         .tap()
         .catch(() => {})
-    const code = execFileSync(process.execPath, ['scripts/show-code.mjs'], { encoding: 'utf8' }).match(
-      /[0-9]{8}/,
-    )?.[0]
+    const code = execFileSync(
+      process.execPath,
+      [
+        'scripts/show-code.mjs',
+        process.env.TEST_URL!.startsWith('https:') ? '4186' : new URL(process.env.TEST_URL!).port,
+      ],
+      { encoding: 'utf8' },
+    ).match(/[0-9]{8}/)?.[0]
     if (!code) throw Error('Missing pairing code')
     await p.getByLabel('Code from Show Mac Code.command').fill(code)
     await button(p, 'Switch to Mac').tap()
@@ -179,7 +208,10 @@ test('on-device preparation runs with a pending wake request and shows sub-perce
     await p.reload()
     await expect(ring).toHaveAttribute('title', /Waiting for Mac/)
     await p.context().setOffline(false)
-    await expect(p.locator('.voice-btn')).toContainText('Saved audio', { timeout: 60000 })
+    await expect(p.locator('.voice-btn')).toContainText('Saved audio', { timeout: 150000 })
+    await button(p, 'Process on Mac').tap()
+    await button(p, 'Unpair').tap()
+    await expect(p.getByLabel('Code from Show Mac Code.command')).toBeVisible()
     console.log('Phone-to-Mac switch, offline reload and recording retrieval passed')
     return
   }

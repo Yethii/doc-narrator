@@ -1,10 +1,12 @@
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 function read(port) {
   return new Promise((resolve) => {
-    const socket = connect(join(tmpdir(), 'doc-narrator-' + port + '.sock'))
+    const socket = connect(
+      join(homedir(), 'Library/Application Support/Doc Narrator Web', 'pair-' + port + '.sock'),
+    )
     let data = ''
     socket.setTimeout(1000, () => socket.destroy())
     socket.on('data', (chunk) => (data += chunk))
@@ -13,6 +15,9 @@ function read(port) {
   })
 }
 
-const code = (await read(4186)) || (await read(4185))
-if (code) console.log('Enter this code in Doc Narrator on your phone for Prepare on Mac: ' + code)
+const code = process.argv[2]
+  ? await read(Number(process.argv[2]))
+  : (await read(4186)) || (await read(4185))
+if (code)
+  console.log('Pair Doc Narrator once on this device. This code expires in five minutes. ' + code)
 else console.log('Start Install on iPhone.command on this Mac first.')

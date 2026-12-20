@@ -254,8 +254,8 @@ export class Player {
     })
     if (navigator.mediaSession && typeof MediaMetadata !== 'undefined') {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: doc.title,
-        artist: 'Doc Narrator',
+        title: 'Audio',
+        artist: 'Local',
         artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
       })
     }

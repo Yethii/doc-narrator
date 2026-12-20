@@ -5,6 +5,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
+process.umask(0o077)
 const root = process.env.WEB_ROOT
   ? resolve(process.env.WEB_ROOT) + sep
   : fileURLToPath(new URL('../dist/', import.meta.url))

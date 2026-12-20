@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
 import { player, trackFor } from '../audio/player'
-import { findMac } from '../audio/mac'
+import { findMac, forgetMac } from '../audio/mac'
 import { voiceName, voices, localSpeakers } from '../audio/voice'
 import { Dialog, IconButton, download } from './Common'
 import packs from '../packs.json'
@@ -184,16 +184,10 @@ export function AudioOptions({
   const [paper, setPaper] = useState(
     () => isPaper(doc) && localStorage.getItem('paperNarration') !== 'off',
   )
-  const [mac, setMac] = useState<{ pair: boolean; fast: boolean }>()
+  const [mac, setMac] = useState<{ pair: boolean }>()
   const [pin, setPin] = useState('')
   const [selectedMacVoice, setMacVoice] = useState('')
-  const macVoice =
-    selectedMacVoice ||
-    (mac?.fast && (macOnly || doc.parts.length >= 80)
-      ? 'mac_samantha'
-      : player.voice === 'system'
-        ? 'af_heart'
-        : player.voice)
+  const macVoice = selectedMacVoice || (player.voice === 'system' ? 'af_heart' : player.voice)
   const [checking, setChecking] = useState(true)
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -206,7 +200,7 @@ export function AudioOptions({
       void findMac().then((result) => {
         if (!alive || id !== checkId) return
         setMac(result)
-        if (!result?.fast) setMacVoice((old) => (old === 'mac_samantha' ? '' : old))
+
         setChecking(false)
       })
     }
@@ -278,13 +272,13 @@ export function AudioOptions({
             </p>
           )}
           {current && prep.remote ? (
-            <p>{prep.stage}. Return here within an hour of completion to save the MP3.</p>
+            <p>{prep.stage}. Return here within 10 minutes of completion to save the MP3.</p>
           ) : mac ? (
             <div className="pack stack">
-              <strong>Mac available</strong>
+              <strong>Kokoro 82M · BF16 on your Mac</strong>
               <p>
-                Send the text to your Mac. Once processing starts you can lock your phone. Keep the Mac
-                on and return within an hour of completion to save the MP3.
+                The app encrypts the text for your Mac. Once processing starts you can lock your phone.
+                Keep the Mac on and return within 10 minutes of completion to save the MP3.
               </p>
               {current && (
                 <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
@@ -296,29 +290,55 @@ export function AudioOptions({
                 value={macVoice}
                 onChange={(e) => setMacVoice(e.target.value)}
               >
-                {mac.fast && <option value="mac_samantha">Samantha · Fast Mac voice</option>}
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name} · {v.locale}
                   </option>
                 ))}
               </select>
-              {mac.pair && (
-                <label>
-                  Code from Show Mac Code.command
-                  <input
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={8}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
-                  />
-                </label>
+              {mac.pair ? (
+                <>
+                  <p>
+                    Pair once per installation. Open Show Mac Code.command on your Mac and enter the code
+                    within five minutes.
+                  </p>
+                  <label>
+                    Code from Show Mac Code.command
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={8}
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ''))}
+                    />
+                  </label>
+                </>
+              ) : (
+                <div className="line">
+                  <small>Paired on this device</small>
+                  {!prep && (
+                    <button
+                      className="text-link"
+                      onClick={async () => {
+                        try {
+                          await forgetMac()
+                          setPin('')
+                          retry((n) => n + 1)
+                        } catch (e) {
+                          setError(message(e))
+                        }
+                      }}
+                    >
+                      Unpair
+                    </button>
+                  )}
+                </div>
               )}
               <button
                 className="primary fill"
                 disabled={(!!prep && !current) || (mac.pair && pin.length !== 8)}
-                onClick={() => prepare(macVoice, pin, paper)}
+                onClick={() => prepare(macVoice, mac.pair ? pin : '', paper)}
               >
                 <Cpu />
                 {current ? 'Switch to Mac' : doc.audioVoice ? 'Replace audio on Mac' : 'Prepare on Mac'}

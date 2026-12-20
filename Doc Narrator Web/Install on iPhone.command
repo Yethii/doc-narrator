@@ -7,7 +7,7 @@ command -v tailscale >/dev/null || { echo "Connect this Mac and your iPhone to T
 if [[ -e "$HOME/Library/LaunchAgents/local.docnarrator.private.plist" ]]; then
   echo "Doc Narrator runs automatically at login. Your iPhone address is"
   tailscale status --json | node -pe '"https://" + JSON.parse(require("fs").readFileSync(0,"utf8")).Self.DNSName.replace(/\.$/,"") + ":9443/"'
-  node scripts/show-code.mjs
+  echo "For first-time Mac narration pairing, open Show Mac Code.command."
   read -rp "Press Return to close. The private host will stay on." || true
   exit 0
 fi

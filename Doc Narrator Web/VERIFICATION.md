@@ -1,5 +1,43 @@
 # Doc Narrator Web verification
 
+## Mac Kokoro BF16 and persistent pairing
+
+The private host serves build `6ba9fac3eb62b141`. The older Samantha measurements below are historical. All commands ran from the web project. NARRATOR_ORIGIN is the private Tailscale HTTPS origin. Tests obtain their own one-time codes without printing them. Test browser profiles were on this Mac.
+
+```sh
+npm run check
+node_modules/.bin/vite build --outDir .release >/tmp/dn-private-build.log 2>&1
+node scripts/offline.mjs .release
+mv dist .private/before-bf16-b0629c33 && mv .release dist && /usr/bin/python3 scripts/background.py enable
+curl -fsS "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+curl -sS -w ' %{http_code}\n' "$NARRATOR_ORIGIN/api/narration" -H "Origin: $NARRATOR_ORIGIN" -H 'X-Doc-Narrator: 2' -H 'Content-Type: application/json' -d '{"action":"check"}'
+BASE="$HOME/Library/Application Support/Doc Narrator Web"
+uv pip check --python "$BASE/kokoro/bin/python"
+for name in scripts/{serve.mjs,private.mjs,mac-audio.mjs,kokoro.mjs,kokoro.sb,kokoro-worker.py}; do cmp "$name" "$BASE/$name" || exit 1; done
+node tests/mac-pairing.mjs
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --workers=2 --grep-invert 'Mac job|on-device preparation' --reporter=line --output=/tmp/dn-bf16-all > /tmp/dn-bf16-all.log 2>&1
+WEBKIT=1 RECORD=1 node --experimental-strip-types tests/paper.mjs > /tmp/dn-bf16-paper.log 2>&1
+TEST_URL="$NARRATOR_ORIGIN" npm test -- --grep 'Mac job|on-device preparation' --reporter=line --output=/tmp/dn-bf16-mac > /tmp/dn-bf16-mac.log 2>&1
+git diff --check
+```
+
+TypeScript, production build, publication and manifest comparison passed. The first reachability check during restart was too early. Once connected, the private host returned `{"mac":true,"pair":true,"engine":"kokoro-mlx-bf16"} 200`. The six deployed host files matched. uv checked 101 compatible packages. The initial runtime needed Torch 2.15.0 for compatibility, now pinned.
+
+The WebKit restart test used the production build with a temporary loopback server and two browser contexts. An initial desktop click timed out. The mobile touch version printed `Passed separate browser pairing, host restart, second voice without code, playback and unpair`. This tested a new Michael recording after a real host restart. A separate profile still needed to pair.
+
+The WebKit paper test imported [arXiv 2606.23444](https://arxiv.org/pdf/2606.23444) from the web, checked four pages, selected Heart with paper filtering, verified the encrypted submission shape, and reloaded the page while the real worker ran. An earlier invocation without Node's TypeScript flag failed to import the filtering helper. With the flag the test passed. From tapping Prepare to observing the saved recording took 203.812 seconds. Of 1,374 extracted segments on 18 pages, 603 were retained, with 0 cue-duration mismatches and 5,325.8 seconds of audio. Offline, the test reloaded, exported and discarded an MP3, played across the first page break into sentence 42, then jumped to the last spoken sentence and observed playback end. It did not listen to the entire paper or score pronunciation.
+
+Playwright reported `18 passed (1.5m)` and `4 passed (2.8m)`. Offline tests logged network errors while disconnected. Both browsers exercised Heart, saved and replayed a single offline MP3 across three sentences, reused the pairing for Emma, checked the Media Session title Audio and unpaired. Both logged `Offline resume 25 25`. WebKit also logged `Phone-to-Mac switch, offline reload and recording retrieval passed`. Afterward the host had zero worker setup folders and an empty error log. The actual command produced two prompts with both hosts running. Codes were filtered from output.
+
+```sh
+BASE="$HOME/Library/Application Support/Doc Narrator Web"
+find "$BASE" -maxdepth 1 -name 'engine-*' |wc -l
+wc -c "$BASE/errors.log"
+printf '\n' | './Show Mac Code.command' | awk '/^Pair Doc Narrator once/ && /[0-9]{8}$/ {n++} END{print n+0, "code prompts";exit n==0}'
+```
+
+An iPhone 17 Pro simulator running iOS 26.4 opened the updated Home Screen app and showed the [Kokoro panel](docs/iphone-kokoro-pair.png). The simulator did not show a Now Playing widget on lock. No physical iPhone, hardware lock-screen playback, OS-level isolation audit or ten-minute wall-clock expiry test was completed. These tests cannot establish protection against compromised trusted software, privileged access or OS memory management. The Mac browser tests used public or synthetic inputs. Production backend retention rules concern server-side processing. A browser intentionally saves its own library and audio.
+
 ## Live narration, recording recovery and Mac handoff
 
 The private HTTPS host served build `b0629c338c2c8763`. Settings displays the first eight characters. The published manifest matched the local build. The following commands ran from the web project. The origin variable points to the private Mac host. Pairing codes were read inside the tests.

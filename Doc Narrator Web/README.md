@@ -10,7 +10,7 @@ Play a sample to try sentence highlighting. Choose **Add document** for your own
 
 ## Install on iPhone or iPad
 
-1. Connect the Mac and phone to the same Tailscale network. If automatic hosting is installed, **Install on iPhone.command** just shows the address and pairing code. Otherwise it starts [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) on a temporary private HTTPS address using port 9443. Other devices allowed to reach this port on your private network can also access the static app and models while Serve is running. Your local library is outside the web server.
+1. Connect the Mac and phone to the same Tailscale network. If automatic hosting is installed, **Install on iPhone.command** shows the address and directions for first-time pairing. Otherwise it starts [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) on a temporary private HTTPS address using port 9443. Other devices allowed to reach this port on your private network can also access the static app and models while Serve is running. Your local library is outside the web server.
 2. Open the printed HTTPS link in Safari on your phone. Use **Share → Add to Home Screen**, enable **Open as Web App**, and tap **Add**. [Apple's installation guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) illustrates the controls.
 3. Open **Doc Narrator from its new Home Screen icon** while connected. Under the menu, wait for **Offline ready**. Install the optional packs in **Offline models** inside the Home Screen app. Allow about 550 MB of free space for both packs and the offline app, plus additional room for processing, documents and recordings.
 4. Open a document and test playback in Airplane Mode. For a temporary session only, press Control-C in the phone installation window when finished. The app can run offline until its website data is removed. Reconnect to the same address to reinstall, download another pack or update.
@@ -39,11 +39,31 @@ Pure black (**Dark**) and continuous vertical scrolling are the defaults. **Sett
 
 ## Preparing audio on a Mac
 
-1. Keep the Mac awake with Tailscale connected. Automatic hosting starts at login. Without automatic hosting, leave **Install on iPhone.command** running.
-2. Open an imported document and tap **Process on Mac** beneath Play. Choose a Mac voice. If prompted, enter the eight digits from the Mac window or double-click **Show Mac Code.command** on that Mac. Select **Prepare on Mac**. If phone preparation is in progress, use **Switch to Mac** instead. The Mac makes a new recording from the start. A phone voice pack is optional. If the Mac is unavailable, check Tailscale on both devices and tap **Retry Mac connection**.
-3. Once the Mac accepts the job, you can switch apps or lock your phone. Reopen Doc Narrator while connected within an hour of completion to save the MP3. Wait for **Audio saved**. Press Play and then lock your screen. After saving, playback uses the device copy offline.
+1. In the installed app on your phone, select **Process on Mac** under Play. Look for **Kokoro 82M · BF16 on your Mac**. The host uses your read-only MLX snapshot and offers Heart, Michael, Emma and George. You do not need to install a phone voice pack for this.
+2. **First use only** — Double-click **Show Mac Code.command** on your Mac. Use the first eight-digit code for the phone. A second code, if shown, belongs to the separate desktop browser on port 4185. Enter the phone code within five minutes and tap **Prepare on Mac**. Opening the command again replaces unused codes.
+3. For later recordings, select a voice and choose **Prepare on Mac**, **Replace audio on Mac** or **Switch to Mac**. Switching from phone preparation starts a new recording on your Mac. Once you see **Mac started**, the job can continue while your phone is disconnected. Leave the Mac awake, signed in and connected. Reopen the same app within **10 minutes of completion** to retrieve the recording. After **Audio saved**, press Play. The saved MP3 plays offline.
 
-The phone sends extracted text and the voice choice to your own Mac through the same private HTTPS address, only when you choose Mac preparation. On supported Macs the **Samantha · Fast Mac voice** option uses the installed US English voice through AVFoundation. The **Process on Mac** shortcut selects Samantha when available. The general audio panel defaults to Samantha for documents with 80 or more segments. Other voices use native ONNX Runtime with Kokoro. The Mac holds one job at a time in memory. It discards the result when the app confirms saving, after cancellation reaches the Mac, or after an hour. Closing the server ends the job. If the phone is disconnected during cancellation, the Mac may finish and wait for expiry. The Mac accepts up to 15,000 sentences and 450,000 characters per job, subject to a 2 MB request limit. Restrict Tailscale access to trusted devices and keep the code private. The code lasts for that server session.
+Pairing survives Mac service restarts. Safari, a Home Screen installation, and another browser profile can each need their own pairing. **Unpair** revokes this installation's credential. Clearing site data removes the local credential and library. Pairing again is necessary if the private origin changes. Tailscale controls network access. Pairing separately authorizes this browser to start a job, check it, fetch its result and cancel it. Anyone with access to the unlocked paired browser can use that permission.
+
+### Mac privacy and limits
+
+For phone jobs, the phone encrypts the text and voice for a fresh worker before sending. The Mac web server brokers the worker's public key and passes encrypted requests and results. It sees the language group, progress counts, sizes, timing and pairing information. The original document stays on the phone. Only the sandboxed worker is designed to decrypt the phone's input on the Mac. It runs offline, with networking and process creation denied, and encodes MP3 in memory. A private startup directory is used to load eSpeak before decryption. The worker releases MLX and exits after the job. The backend does not save documents, audio or transcripts to files or log their contents or job IDs. A hash of the random pairing credential persists on the Mac. The browser stores its credential, the key needed during a pending job, and its own library and finished recordings.
+
+The host accepts a single job at a time. It releases the encrypted recording on confirmed save, successful cancellation, service shutdown or ten minutes after completion. Restarting the host interrupts unfinished jobs. Limits include 15,000 segments, 450,000 characters, roughly 2 MB of encoded input before transport encoding and about 125 MB of MP3.
+
+This assumes trusted devices, macOS, app files, browser, dependencies and key delivery through the private HTTPS host. It cannot exclude an administrator, software able to modify those files, a compromised process or OS-managed memory paging. Running the browser on the Mac also gives that browser the local library. For documents that must never reach the Mac, use **Prepare audio** on the phone and import directly from local files.
+
+### Recreating the Mac engine
+
+To set up the isolated runtime on Apple Silicon with uv, keep the existing snapshot at `~/Models/Kokoro-82M-bf16` read-only. Install dependencies before offline use.
+
+```sh
+umask 077
+BASE="$HOME/Library/Application Support/Doc Narrator Web"
+uv venv --python 3.12 "$BASE/kokoro"
+uv pip install --python "$BASE/kokoro/bin/python" --link-mode copy --only-binary :all: -r scripts/kokoro.lock
+/usr/bin/python3 scripts/background.py enable
+```
 
 ## Live playback and offline recording
 
@@ -67,7 +87,7 @@ The shortcut archives the selection, encodes it and replaces the local clipboard
 
 **Manage copies** — The library shows the size of each original file. Tap **…** to see its name and any separate saved recording size, **Save a copy** to export, or **Delete document → Confirm deletion** to remove the library copy and its associated data. Sizes exclude indexes, extracted text, cached app files and models. Deletion leaves external originals and clipboard contents alone.
 
-Browsers that support installed web share targets can deliver selections directly through the service worker. The server rejects file shares that reach it directly. Only the optional Mac narration endpoint accepts text requests. The optional shortcut is already signed and bundled. Rebuilding the web app does not contact Apple. The generator in `scripts/shortcut.py` creates an unsigned workflow only.
+Browsers that support installed web share targets can deliver selections directly through the service worker. The server rejects file shares that reach it directly. Mac narration accepts encrypted jobs from paired installations. The optional shortcut is already signed and bundled. Rebuilding the web app does not contact Apple. The generator in `scripts/shortcut.py` creates an unsigned workflow only.
 
 ## On-device audio and AI
 
@@ -89,7 +109,7 @@ npm run build
 npm start
 ```
 
-The model preparation script fetches pinned files from [Kokoro v1 ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and [Qwen3 GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF), and checks their SHA-256 digests. Existing verified copies are reused. Model files and build output stay out of Git. The app serves all JavaScript, fonts, PDF resources, speech and language runtimes from the same origin. The service worker saves those resources for offline use. Downloaded model bytes are verified and stored in chunks in IndexedDB. Mac narration accepts extracted text. Original files stay in the browser.
+The model preparation script fetches pinned files from [Kokoro v1 ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and [Qwen3 GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF), and checks their SHA-256 digests. Existing verified copies are reused. Model files and build output stay out of Git. The app serves all JavaScript, fonts, PDF resources, speech and language runtimes from the same origin. The service worker saves those resources for offline use. Downloaded model bytes are verified and stored in chunks in IndexedDB. Mac narration processes encrypted submissions of extracted text. Original files stay in the browser.
 
 For development use `npm run dev`. Test offline behavior against a production build. `npm run art` regenerates the illustrations and icons. `npm run bake` regenerates sample recordings in Chromium after the model files have been prepared.
 

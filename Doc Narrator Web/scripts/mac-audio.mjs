@@ -1,81 +1,90 @@
-import { randomInt } from 'node:crypto'
-import { binary } from './fast-audio.mjs'
-import { fork, spawn, spawnSync } from 'node:child_process'
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
-import { chmodSync, lstatSync, unlinkSync, existsSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync, unlinkSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
+import { available, home, runKokoro } from './kokoro.mjs'
 
-function forkSleepGuard(pid) {
-  if (!pid) return
-  const awake = spawn('/usr/bin/caffeinate', ['-i', '-w', String(pid)], { stdio: 'ignore' })
-  awake.on('error', () => {})
-  return awake
-}
-
-export function macAudio(root, local) {
+const digest = (value) => createHash('sha256').update(value).digest('hex')
+const lifetime = 600000
+export function macAudio(_root, local) {
   const remote = process.env.NARRATOR_ORIGIN
   if (remote && !/^https:\/\/[a-z0-9.-]+\.ts\.net:9443$/.test(remote))
-    throw Error('Invalid private HTTPS origin.')
-  const fast =
-    existsSync(binary) && spawnSync(binary, ['--check'], { input: '[]', timeout: 5000 }).status === 0
-  const folder = join(root, 'models')
-  let enabled = process.platform === 'darwin' && existsSync(join(folder, 'model_quantized.onnx'))
-  try {
-    createRequire(import.meta.url).resolve('onnxruntime-node')
-  } catch {
-    enabled = false
-  }
-  const code = remote ? String(randomInt(10000000, 100000000)) : ''
-  let failures = [],
-    current
+    throw Error('Invalid private origin')
+  const origin = remote || local.origin
+  const host = new URL(origin).host
+  const enabled = !!Number(local.port) && available()
+  const devices = join(home, 'paired', digest(origin))
+  const ephemeral = randomBytes(32)
+  let challenge, current
+  let failures = []
   function clear(job) {
     if (current !== job) return
+    current = undefined
     clearTimeout(job.timer)
     job.child?.kill()
-    current = undefined
+    job.ready?.(false)
+    job.data = undefined
   }
   function expire(job, ms) {
     clearTimeout(job.timer)
     job.timer = setTimeout(() => clear(job), ms)
     job.timer.unref()
   }
-  function start(id, lines, voice) {
-    const child = fork(new URL('./mac-worker.mjs', import.meta.url), [], {
-      serialization: 'advanced',
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    })
-    if (process.platform === 'darwin') {
-      const awake = forkSleepGuard(child.pid)
-      child.once('exit', () => awake?.kill())
-    }
-    const job = { id, child, completed: 0, started: Date.now() }
+  // The web host handles opaque bytes. The per-job secret never leaves the
+  // sandboxed worker. Its only output is a public key, counts and ciphertext.
+  function open(owner, lang) {
+    const id = createHmac('sha256', ephemeral).update(owner).update(randomBytes(32)).digest('hex')
+    const child = runKokoro(lang)
+    const job = { owner, id, child, completed: 0, submitted: false, failed: false }
     current = job
-    expire(job, 120000)
-    child.on('message', (m) => {
+    expire(job, 45000)
+    let buffer = Buffer.alloc(0),
+      receiving = false,
+      size = 0
+    const fragments = []
+    child.stdio[3].on('data', (chunk) => {
       if (current !== job) return
-      if (m.track) {
-        job.track = m.track
-        job.data = m.data
-        expire(job, 3600000)
-      } else {
-        job.completed = m.completed
-        expire(job, 120000)
+      if (!receiving) {
+        buffer = Buffer.concat([buffer, chunk])
+        if (!job.publicKey) {
+          if (buffer.length < 32) return
+          job.publicKey = buffer.subarray(0, 32).toString('base64')
+          buffer = buffer.subarray(32)
+          job.ready(true)
+        }
+        while (buffer.length >= 4) {
+          const n = buffer.readUInt32BE()
+          buffer = buffer.subarray(4)
+          expire(job, 180000)
+          if (n === 0xffffffff) {
+            receiving = true
+            break
+          }
+          job.completed = n
+        }
+        if (!receiving) return
+        chunk = buffer
+        buffer = Buffer.alloc(0)
       }
+      size += chunk.length
+      if (size > 128000000) child.kill()
+      else fragments.push(chunk)
     })
-    child.on('error', () => {
-      job.failed = true
-    })
-    child.on('exit', () => {
+    child.on('error', () => job.ready(false))
+    child.once('close', (code) => {
+      if (current !== job) return
       job.child = undefined
-      if (current === job && !job.track) {
+      if (code === 0 && receiving && size > 40 && size <= 128000000) {
+        job.data = Buffer.concat(fragments)
+        expire(job, lifetime)
+      } else {
         job.failed = true
-        expire(job, 60000)
+        expire(job, 30000)
       }
+      job.ready(false)
     })
-    child.send({ lines, voice, folder }, (err) => {
-      if (err) job.failed = true
+    return new Promise((resolve) => {
+      job.ready = (ok) => resolve(ok ? job : null)
     })
   }
   async function handle(req, res) {
@@ -83,92 +92,109 @@ export function macAudio(root, local) {
       res.writeHead(status, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(body))
     }
-    res.setHeader('Cache-Control', 'no-store')
+    const error = (status, error) => json(status, { error })
+    res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    if (!enabled) return json(404, { error: 'Mac narration unavailable.' })
-    if (req.method === 'GET') return json(200, { mac: true, pair: !!remote, fast })
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    if (!enabled) return error(503, 'The local Kokoro engine is unavailable.')
     if (
       req.method !== 'POST' ||
-      !(
-        (req.headers.origin === local.origin && req.headers.host === local.host) ||
-        (remote && req.headers.origin === remote)
-      ) ||
+      req.headers.origin !== origin ||
+      req.headers.host !== host ||
       req.headers['content-type'] !== 'application/json' ||
-      req.headers['x-doc-narrator'] !== '1'
+      req.headers['x-doc-narrator'] !== '2'
     )
-      return json(403, { error: 'Use the private Doc Narrator address.' })
-    const tooLarge = () =>
-      json(413, { error: 'Split this document into smaller sections for Mac narration.' })
-    if (Number(req.headers['content-length']) > 2000000) return tooLarge()
+      return error(403, 'Use the updated app at your private Mac address.')
     let body
     try {
       let size = 0
       const chunks = []
       for await (const chunk of req) {
         size += chunk.length
-        if (size > 2000000) return tooLarge()
+        if (size > 2800000) return error(413, 'Split the document into smaller sections.')
         chunks.push(chunk)
       }
       body = JSON.parse(Buffer.concat(chunks).toString())
     } catch {
-      return json(400, { error: 'Could not read the request.' })
+      return error(400, 'Could not read request.')
     }
-    const { id, action, lines, voice, pin } = body || {}
-    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id))
-      return json(400, { error: 'Invalid request.' })
-    if (action === 'start') {
+    const { action, id, pin } = body || {}
+    const token = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '')?.[1]
+    const owner = token && digest(token)
+    const file = owner && join(devices, owner)
+    const paired = !!file && existsSync(file)
+    if (action === 'check') return json(200, { mac: true, pair: !paired, engine: 'kokoro-mlx-bf16' })
+    if (action === 'pair') {
       failures = failures.filter((t) => Date.now() - t < 60000)
-      if (failures.length >= 5)
-        return json(429, { error: 'Wait a minute before trying the Mac code again.' })
-      if (remote && pin !== code) {
-        failures.push(Date.now())
-        return json(403, { error: 'Enter the code shown on your Mac.' })
-      }
+      if (failures.length >= 5) return error(429, 'Wait a minute before pairing.')
       if (
-        (!(fast && voice === 'mac_samantha') &&
-          !['af_heart', 'am_michael', 'bf_emma', 'bm_george'].includes(voice)) ||
-        !Array.isArray(lines) ||
-        !lines.length ||
-        lines.length > 15000 ||
-        lines.some((l) => typeof l !== 'string' || l.length > 1000) ||
-        lines.reduce((n, l) => n + l.length, 0) > 450000
-      )
-        return tooLarge()
+        !challenge ||
+        challenge.until <= Date.now() ||
+        typeof pin !== 'string' ||
+        !/^[0-9]{8}$/.test(pin) ||
+        !timingSafeEqual(Buffer.from(pin), Buffer.from(challenge.code))
+      ) {
+        failures.push(Date.now())
+        return error(403, 'Open Show Mac Code.command for a fresh one-time code.')
+      }
+      challenge = undefined
+      const credential = randomBytes(32).toString('hex')
+      writeFileSync(join(devices, digest(credential)), '', { mode: 0o600, flag: 'wx' })
+      return json(200, { credential })
+    }
+    if (!paired) return error(401, 'Pair this installation with your Mac first.')
+    if (action === 'forget') {
+      if (current?.owner === owner) clear(current)
+      unlinkSync(file)
+      return json(200, { removed: true })
+    }
+    if (action === 'open') {
       if (current && !current.failed)
-        return json(409, { error: 'The Mac is busy. Finish or cancel the other recording first.' })
+        return error(409, 'The Mac is busy. Finish or cancel the current recording first.')
       if (current) clear(current)
-      start(id, lines, voice)
-      return json(202, { accepted: true })
+      const job = await open(owner, body.language === 'b' ? 'b' : 'a')
+      if (!job) return error(503, 'Could not start the private Kokoro worker.')
+      return json(200, { id: job.id, publicKey: job.publicKey })
     }
     const job = current
-    if (!job || job.id !== id)
-      return json(404, { error: 'Mac recording expired or the server restarted. Prepare again.' })
+    if (!job || job.owner !== owner || id !== job.id)
+      return error(404, 'Mac recording unavailable or expired. Prepare again.')
     if (action === 'cancel') {
       clear(job)
       return json(200, { removed: true })
     }
-    if (job.failed)
-      return json(500, { error: 'Mac synthesis failed. Check the model files on your Mac.' })
+    if (job.failed) return error(500, 'Kokoro could not finish this recording.')
+    if (action === 'start') {
+      if (job.submitted || typeof body.box !== 'string') return error(400, 'Invalid recording request.')
+      const sealed = Buffer.from(body.box, 'base64')
+      if (sealed.length < 73 || sealed.length > 2000032) return error(413, 'Check the document size.')
+      job.submitted = true
+      expire(job, 180000)
+      job.child.stdin.end(sealed)
+      return json(202, { accepted: true })
+    }
+    if (action === 'status') return json(200, { completed: job.completed, ready: !!job.data })
     if (action === 'audio' && job.data) {
-      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': job.data.length })
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': job.data.length,
+      })
       return res.end(job.data)
     }
-    return json(200, { completed: job.completed, track: job.track, elapsed: Date.now() - job.started })
+    return error(400, 'Recording unavailable.')
   }
-  return {
-    handle,
-    announce() {
-      if (!enabled || !remote) return
-      // Only the Mac user's private temporary directory exposes the local code helper.
-      const path = join(tmpdir(), 'doc-narrator-' + local.port + '.sock')
-      if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path)
-      const channel = createServer((socket) => {
-        socket.on('error', () => {})
-        socket.end(code)
-      })
-      channel.on('error', () => console.error('Code helper unavailable. Use the code in this window.'))
-      channel.listen(path, () => chmodSync(path, 0o600))
-      console.log('Prepare on Mac • enter this code on your phone: ' + code)
-    },
+  function announce() {
+    if (!enabled) return
+    mkdirSync(devices, { mode: 0o700, recursive: true })
+    const path = join(home, 'pair-' + local.port + '.sock')
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path)
+    const server = createServer((socket) => {
+      socket.on('error', () => {})
+      challenge = { code: String(randomInt(10000000, 100000000)), until: Date.now() + 300000 }
+      socket.end(challenge.code)
+    })
+    server.on('error', () => console.error('Local pairing helper unavailable.'))
+    server.listen(path, () => chmodSync(path, 0o600))
   }
+  return { handle, announce }
 }

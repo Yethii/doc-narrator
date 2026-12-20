@@ -1,7 +1,6 @@
 """Install or refresh the local Mac reader without depending on a mounted project drive."""
 import json
 import os
-import platform
 import plistlib
 import shutil
 import subprocess
@@ -31,27 +30,13 @@ def publish():
     with tempfile.TemporaryDirectory(dir=base) as tmp:
         folder = Path(tmp) / "dist"
         shutil.copytree(source, folder, ignore=shutil.ignore_patterns(".*"))
-        for name in ["scripts/serve.mjs", "scripts/mac-audio.mjs", "scripts/mac-worker.mjs",
-                     "scripts/private.mjs", "scripts/fast-audio.mjs", "src/audio/render.mjs", "src/vocab.json"]:
+        for name in ("scripts/serve.mjs", "scripts/mac-audio.mjs", "scripts/private.mjs",
+                     "scripts/kokoro.mjs", "scripts/kokoro-worker.py", "scripts/kokoro.sb"):
             (base / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(project / name, base / name)
-        if shutil.which("swiftc"):
-            binary = Path(tmp) / "speech"
-            build = subprocess.run(["swiftc", "-O", str(project / "scripts/Speech.swift"), "-o", str(binary)])
-            if not build.returncode:
-                binary.replace(base / "scripts/speech")
-        arch = "arm64" if platform.machine() == "arm64" else "x64"
-        for module in ["onnxruntime-node", "onnxruntime-common", "phonemizer", "@breezystack/lamejs"]:
-            src = project / "node_modules" / module
-            if not src.exists():
-                continue
-            dest = base / "node_modules" / module
-            dest.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src / "package.json", dest / "package.json")
-            for part in ["dist", "bin/napi-v6/darwin/" + arch]:
-                if (src / part).is_dir():
-                    shutil.copytree(src / part, dest / part, dirs_exist_ok=True,
-                                    ignore=shutil.ignore_patterns(".*","*.map"))
+        log = base / "errors.log"
+        if log.exists():
+            log.chmod(0o600)
         target = base / ("build-" + release)
         if not target.exists():
             folder.rename(target)

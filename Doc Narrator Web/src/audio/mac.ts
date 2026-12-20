@@ -1,4 +1,16 @@
-import type { RecordInfo, Track } from '../data/store'
+import nacl from 'tweetnacl'
+import { db, type RecordInfo, type Track } from '../data/store'
+
+const deviceKey = 'kokoro-pair-v1'
+const secretKey = (id: string) => 'kokoro-job/' + id
+function encode(data: Uint8Array) {
+  let raw = ''
+  for (let i = 0; i < data.length; i += 8192) raw += String.fromCharCode(...data.subarray(i, i + 8192))
+  return btoa(raw)
+}
+function decode(data: string) {
+  return Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+}
 
 const endpoint = '/api/narration'
 const key = 'macRecording'
@@ -10,14 +22,8 @@ const allowed =
 export async function findMac() {
   if (!allowed) return
   try {
-    const response = await fetch(endpoint, {
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000),
-    })
-    if (!response.ok) return
-    const data = await response.json()
-    if (data.mac === true) return { pair: !!data.pair, fast: !!data.fast }
+    const data = await (await request('', 'check')).json()
+    if (data.engine === 'kokoro-mlx-bf16') return { pair: !!data.pair }
   } catch {
     /* Offline reading and on-device preparation stay available. */
   }
@@ -33,13 +39,20 @@ export function pendingMac(): Pending | undefined {
 class JobError extends Error {}
 async function request(id: string, action: string, params: object = {}, signal?: AbortSignal) {
   if (!allowed) throw new JobError('Open the app from your private Mac address.')
+  const credential = await (await db).get('meta', deviceKey)
   const timeout = AbortSignal.timeout(action === 'audio' ? 180000 : 20000)
   const res = await fetch(endpoint, {
     method: 'POST',
     cache: 'no-store',
     redirect: 'error',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { 'Content-Type': 'application/json', 'X-Doc-Narrator': '1' },
+    credentials: 'omit',
+    referrerPolicy: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Doc-Narrator': '2',
+      ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
+    },
     body: JSON.stringify({ id, action, ...params }),
   })
   if (!res.ok) {
@@ -50,7 +63,12 @@ async function request(id: string, action: string, params: object = {}, signal?:
   return res
 }
 
+export async function forgetMac() {
+  await request('', 'forget')
+  await (await db).delete('meta', deviceKey)
+}
 export function clearMac(id: string) {
+  void db.then((database) => database.delete('meta', secretKey(id))).catch(() => {})
   if (pendingMac()?.id === id) localStorage.removeItem(key)
   void request(id, 'cancel').catch(() => {})
 }
@@ -65,16 +83,45 @@ export async function onMac(
   resume?: Pending,
   accepted?: () => void,
 ): Promise<Track> {
-  const id = resume?.id || crypto.randomUUID()
+  const database = await db
+  let id = resume?.id || ''
   if (!resume) {
-    report(0, 'Sending text to Mac')
     try {
-      await request(id, 'start', { voice, pin, lines }, signal)
+      if (pin) {
+        report(0, 'Pairing this device')
+        const result = await (await request('', 'pair', { pin }, signal)).json()
+        if (!/^[a-f0-9]{64}$/.test(result.credential)) throw new JobError('Pairing failed.')
+        await database.put('meta', result.credential, deviceKey)
+      }
+      const encoded = new TextEncoder().encode(JSON.stringify({ lines, voice }))
+      if (
+        encoded.length > 1999960 ||
+        lines.length > 15000 ||
+        lines.reduce((n, t) => n + t.length, 0) > 450000
+      )
+        throw new JobError('Split the document into smaller sections.')
+      report(0, 'Starting private Kokoro worker')
+      const opened = await (await request('', 'open', { language: voice[0] }, signal)).json()
+      id = opened.id
+      const pair = nacl.box.keyPair(),
+        nonce = nacl.randomBytes(nacl.box.nonceLength)
+      const encrypted = nacl.box(encoded, nonce, decode(opened.publicKey), pair.secretKey)
+      const payload = new Uint8Array(32 + nonce.length + encrypted.length)
+      payload.set(pair.publicKey)
+      payload.set(nonce, 32)
+      payload.set(encrypted, 32 + nonce.length)
+      await database.put(
+        'meta',
+        JSON.stringify({ secret: encode(pair.secretKey), peer: opened.publicKey }),
+        secretKey(id),
+      )
+      report(0, 'Sending encrypted text')
+      await request(id, 'start', { box: encode(payload) }, signal)
       signal.throwIfAborted()
       localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id }))
     } catch (e) {
+      if (id) clearMac(id)
       if (e instanceof JobError) throw e
-      clearMac(id)
       throw Error('Could not start. Check the Mac and Tailscale connection.')
     }
   }
@@ -84,25 +131,42 @@ export async function onMac(
   report(fraction, 'Mac · Processing in background')
   while (!signal.aborted) {
     try {
-      const { completed, track } = await (await request(id, 'status', {}, signal)).json()
+      const { completed, ready } = await (await request(id, 'status', {}, signal)).json()
       signal.throwIfAborted()
       if (completed > high) {
         high = completed
         localStorage.setItem(key, JSON.stringify({ id, voice, docId: doc.id, completed: high }))
       }
       fraction = Math.min(1, high / doc.parts.length)
-      if (track) {
-        report(1, 'Saving MP3 from Mac')
-        const blob = await (await request(id, 'audio', {}, signal)).blob()
-        if (!blob.size || track.starts?.length !== doc.parts.length || track.voice !== voice)
-          throw new JobError('Invalid Mac recording.')
-        return { ...track, blob }
+      if (ready) {
+        report(1, 'Saving encrypted Mac recording')
+        const sealed = new Uint8Array(await (await request(id, 'audio', {}, signal)).arrayBuffer())
+        const local = await database.get('meta', secretKey(id))
+        if (!local) throw new JobError('This browser no longer has the recording key.')
+        try {
+          const { secret, peer } = JSON.parse(local)
+          const plain = nacl.box.open(
+            sealed.subarray(24),
+            sealed.subarray(0, 24),
+            decode(peer),
+            decode(secret),
+          )
+          if (!plain) throw Error()
+          const end = 4 + new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(0)
+          const track = JSON.parse(new TextDecoder().decode(plain.subarray(4, end)))
+          if (end >= plain.length || track.starts?.length !== doc.parts.length || track.voice !== voice)
+            throw Error()
+          return {
+            ...track,
+            blob: new Blob([plain.subarray(end) as Uint8Array<ArrayBuffer>], { type: 'audio/mpeg' }),
+          }
+        } catch {
+          throw new JobError('Could not verify the Mac recording.')
+        }
       }
       report(
         fraction,
-        high
-          ? 'Mac · ' + high + ' of ' + doc.parts.length + ' sentences'
-          : 'Mac · Starting voice engine',
+        high ? 'Mac · ' + high + ' of ' + doc.parts.length + ' sentences' : 'Mac · Loading Kokoro 82M',
       )
     } catch (e) {
       if (e instanceof JobError) {
