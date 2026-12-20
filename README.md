@@ -1,5 +1,14 @@
 # Doc Narrator
 
+This repository contains two versions of Doc Narrator. Choose the one you want to run.
+
+- **[Web app and Mac helper](Doc%20Narrator%20Web/README.md)** — Install the reader from Safari, listen offline, or use your Mac to prepare recordings. No Apple developer account is required. Run web commands from `Doc Narrator Web/`. See the [web verification log](Doc%20Narrator%20Web/VERIFICATION.md) for tested workflows and limitations.
+- **[Native iPhone and iPad app](#native-iphone-and-ipad-app)** — Open `Doc Narrator.xcodeproj` in Xcode and follow the instructions below. The [native setup guide](AGENTS.md) covers the model files and signing.
+
+Each version keeps its own local library. Model weights, personal documents and user-generated recordings are outside version control.
+
+## Native iPhone and iPad app
+
 Doc Narrator reads your PDFs aloud on iPhone and iPad. It is built around two ideas: a
 narrator that sounds like a person rather than a robot, and a default that keeps your
 documents on your device.

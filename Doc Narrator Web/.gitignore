@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.local
+._*
+.DS_Store
+test-results/
+playwright-report/
+public/models/*
+.private/
+*.log
+public/pdf/
+.release/
+.candidate/
+.initial-build/
+Recordings/

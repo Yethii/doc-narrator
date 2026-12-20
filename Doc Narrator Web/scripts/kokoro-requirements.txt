@@ -1,0 +1,11 @@
+mlx-audio==0.6.10
+soundfile>=0.12.1
+numpy>=1.26
+spacy>=3.8,<3.9
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+misaki[en]>=0.9
+espeakng-loader>=0.2.4
+phonemizer-fork>=3.3.2
+PyNaCl>=1.5,<2
+lameenc>=1.7,<2
+torch==2.15.0

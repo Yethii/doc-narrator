@@ -1,0 +1,50 @@
+{
+  "name": "doc-narrator-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/files.mjs dev && vite",
+    "models": "node scripts/models.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "postbuild": "if [ $(uname) = Darwin ]; then /usr/bin/python3 scripts/background.py publish; fi",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "playwright test",
+    "start": "node scripts/serve.mjs",
+    "bake": "node scripts/bake.mjs",
+    "check": "tsc --noEmit",
+    "art": "node scripts/art.mjs && node scripts/icons.mjs"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
+    "@mozilla/readability": "^0.6.0",
+    "@noble/hashes": "^2.5.1",
+    "@wllama/wllama": "^4.1.0",
+    "@wllama/wllama-compat": "^4.1.0",
+    "fflate": "^0.8.4",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.94.0",
+    "marked": "^18.4.2",
+    "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
+    "phonemizer": "^1.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@playwright/test": "^1.66.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "pdf-lib": "^1.17.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  }
+}
