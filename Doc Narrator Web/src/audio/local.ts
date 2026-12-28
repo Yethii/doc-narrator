@@ -1,7 +1,16 @@
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { db, type Track, type RecordInfo, draftKey, draftRange } from '../data/store'
 import { synth } from './voice'
 
-type Draft = { docId: string; voice: string; paper: boolean; next: number; started: number }
+type Draft = {
+  docId: string
+  voice: string
+  paper: boolean
+  textHash: string
+  next: number
+  started: number
+}
 export async function pendingLocal(): Promise<Draft | undefined> {
   const raw = await (await db).get('meta', draftKey)
   return (raw && JSON.parse(raw)) || undefined
@@ -21,20 +30,24 @@ export async function discardDraft(docId: string) {
 // even after a reload, but only for an exact voice and text match.
 let active: { draft: Draft; lines: string[] } | undefined
 export async function liveSentence(
-  doc: RecordInfo,
+  docId: string,
   i: number,
+  line: string,
   voice: string,
   signal: AbortSignal,
 ): Promise<Track> {
-  const line = doc.parts[i].text
   if (
     active &&
-    active.draft.docId === doc.id &&
+    active.draft.docId === docId &&
     active.draft.voice === voice &&
     i < active.draft.next &&
     active.lines[i] === line
   ) {
-    const bytes = await (await db).get('chunks', draftKey + '/' + i)
+    const source = active
+    const tx = (await db).transaction(['chunks', 'meta'])
+    const raw = await tx.objectStore('meta').get(draftKey)
+    const bytes =
+      raw === JSON.stringify(source.draft) && (await tx.objectStore('chunks').get(draftKey + '/' + i))
     if (bytes)
       return {
         voice,
@@ -58,10 +71,17 @@ export async function localRecording(
   const database = await db
   const previous = await pendingLocal()
   signal.throwIfAborted()
+  // Include empty cues and sentence boundaries in the identity. Drafts
+  // from earlier releases have no fingerprint and must start clean.
+  const textHash = bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(lines))))
   const draft: Draft =
-    previous && previous.docId === doc.id && previous.voice === voice && previous.paper === paper
+    previous &&
+    previous.docId === doc.id &&
+    previous.voice === voice &&
+    previous.paper === paper &&
+    previous.textHash === textHash
       ? previous
-      : { docId: doc.id, voice, paper, next: 0, started: Date.now() }
+      : { docId: doc.id, voice, paper, textHash, next: 0, started: Date.now() }
   if (draft !== previous) {
     const tx = database.transaction(['chunks', 'meta'], 'readwrite')
     await tx.objectStore('chunks').delete(draftRange())
@@ -96,12 +116,15 @@ export async function localRecording(
     report(1, 'Joining audio')
     const starts: number[] = [],
       parts: Blob[] = []
+    const join = database.transaction(['chunks', 'meta'])
+    if ((await join.objectStore('meta').get(draftKey)) !== JSON.stringify(draft))
+      throw Error('Preparation changed in another window.')
     let size = 0
     for (const [i, line] of lines.entries()) {
       signal.throwIfAborted()
       starts.push(size / 10000)
       if (!line) continue
-      const bytes = await database.get('chunks', key(i))
+      const bytes = await join.objectStore('chunks').get(key(i))
       if (!bytes?.byteLength) throw Error('Missing saved sentence ' + (i + 1) + '.')
       size += bytes.byteLength
       parts.push(new Blob([bytes]))

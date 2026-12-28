@@ -41,6 +41,7 @@ import { seed } from './data/samples'
 import { player, trackFor } from './audio/player'
 import { onMac, pendingMac, clearMac } from './audio/mac'
 import { recordingLines, isPaper } from './audio/paper'
+import { pronunciationFor, readDictionary } from './audio/pronunciation'
 import { synth } from './audio/voice'
 import { discardDraft, pendingLocal, localRecording } from './audio/local'
 type Modal = ReaderAction | 'add' | 'models' | ''
@@ -354,7 +355,8 @@ export default function App() {
     stayAwake()
     document.addEventListener('visibilitychange', stayAwake)
     try {
-      const lines = recordingLines(d, paper)
+      // A job uses one immutable snapshot. An accepted Mac job already owns its text.
+      const lines = resume ? [] : recordingLines(d, paper).map(pronunciationFor(readDictionary()))
       const track = remote
         ? await onMac(d, lines, voice, paper, signal, report, resume, () =>
             notify('Mac started. You can lock your phone.'),

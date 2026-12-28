@@ -1,3 +1,4 @@
+import { Pronunciations } from './Pronunciations'
 import { isPaper } from '../audio/paper'
 import { Updates, type UpdateState } from './Updates'
 import { useState, useEffect, useRef } from 'react'
@@ -12,6 +13,7 @@ import {
   FileAudio,
   X,
   HardDrive,
+  BookOpen,
 } from 'lucide-react'
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
 import { player } from '../audio/player'
@@ -235,8 +237,13 @@ export function AudioOptions({
     if (id !== 'system') setMacVoice(id)
     if (!doc.recordings?.length) player.setVoice(id)
   }
+  const [dictionary, setDictionary] = useState(false)
+  if (dictionary) return <Pronunciations doc={doc} close={() => setDictionary(false)} />
   return (
     <Dialog title={macOnly ? 'Process on Mac' : 'Audio options'} close={close}>
+      <button className="soft-btn fill dictionary-button" onClick={() => setDictionary(true)}>
+        <BookOpen /> Pronunciation dictionary
+      </button>
       {hasAudio && !macOnly && !doc.starter && (
         <div className="tabs audio-tabs">
           <button className={!create ? 'current' : ''} onClick={() => setCreate(false)}>
@@ -585,10 +592,15 @@ export function Settings({
   offline: string
   models: () => void
 }) {
+  const [dictionary, setDictionary] = useState(false)
+  if (dictionary) return <Pronunciations close={() => setDictionary(false)} />
   return (
     <Dialog title="Settings" close={close}>
       <div className="stack">
         <Updates update={update} settings />
+        <button className="soft-btn fill" onClick={() => setDictionary(true)}>
+          <BookOpen /> Pronunciation dictionary
+        </button>
         <MacPairing />
         <label>
           Reading size · {font}px

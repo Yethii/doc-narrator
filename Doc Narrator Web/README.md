@@ -75,6 +75,17 @@ uv pip install --python "$BASE/kokoro/bin/python" --link-mode copy --only-binary
 /usr/bin/python3 scripts/background.py enable
 ```
 
+## Pronunciation dictionary
+
+Open **Settings → Pronunciation dictionary**, or tap the voice in the reader and choose **Pronunciation dictionary**. Type the **Written term** exactly as printed. Under **Say as**, spell out the pronunciation in plain text. Try “Siobhán” → “Shiv awn”, “MRI” → “M R I”, or “CRISPR” → “crisper”.
+
+The reader previews the first matching sentence or the term itself. Edit **Preview text** to try another sentence. **Listen** pauses playback and uses the local live voice. The preview stays on this device. Tap **Add pronunciation** to save, or use the pencil or trash button beside a saved term to change or delete it.
+
+- Matching respects capitalization and whole words within one sentence. The longest matching phrase wins. Replacements are spoken once, without applying more rules to the replacement itself. The reader, search results, bookmarks and sentence numbers keep the original text and positions.
+- The dictionary works offline across documents in this browser or Home Screen installation. It holds up to 250 entries. Clearing site data also clears these entries.
+- Saving an edit pauses live playback at the current sentence. Tap **Play** to resume. For a document with saved audio, use **Play live** or **New recording** to hear edits. Existing MP3s stay unchanged.
+- Each new recording uses the pronunciations present when preparation starts, after any paper filtering. **Process on Mac** sends the resulting spoken lines encrypted to the paired Mac. Unused dictionary entries stay local. A running recording keeps its original text. After a reload, a phone draft restarts if the spoken lines changed or the draft predates text checks. An accepted Mac job keeps its original text across reloads.
+
 ## Live playback and offline recording
 
 Each completed recording is saved automatically in this installation. The Mac can go offline after **Audio saved**. During generation you can listen live or play another saved recording. The app keeps each new MP3 and selects it when the player is idle and the source has not changed.

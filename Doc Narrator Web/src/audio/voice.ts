@@ -129,3 +129,9 @@ export const synth = new Synth()
 export function localSpeakers() {
   return window.speechSynthesis?.getVoices().filter((v) => v.localService) ?? []
 }
+
+export function selectedSpeaker() {
+  const all = localSpeakers()
+  const selected = localStorage.getItem('systemVoice')
+  return all.find((v) => v.voiceURI === selected) || all.find((v) => v.lang.startsWith('en')) || all[0]
+}

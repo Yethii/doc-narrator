@@ -2419,3 +2419,40 @@ progress::-webkit-progress-value {
     display: none;
   }
 }
+
+.dictionary-button {
+  margin-bottom: 16px;
+}
+.dictionary,
+.dictionary .stack {
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.dictionary small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dictionary-preview {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--soft);
+}
+.dictionary-preview output {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.dictionary-entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.dictionary-entry .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.dictionary-entry small {
+  margin-top: 4px;
+  font-size: 15px;
+}
