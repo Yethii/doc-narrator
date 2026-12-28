@@ -73,12 +73,17 @@ test('Mac job survives page reload, then plays as a single offline MP3', async (
   )
   await ready(p)
   await button(p, 'Add document').tap()
-  await button(p, 'Paste text').tap()
-  await p.getByPlaceholder('Untitled document').fill('Private title')
-  await p
-    .locator('textarea')
-    .fill('The boat was green. It carried three apples. The sun was setting behind the hills.')
-  await button(p, 'Add to library').tap()
+  await p.locator('input[type=file]').setInputFiles({
+    name: 'Private title.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: execFileSync(
+      '/usr/bin/textutil',
+      ['-convert', 'docx', '-stdin', '-stdout', '-format', 'txt'],
+      {
+        input: 'The boat was green. It carried three apples. The sun was setting behind the hills.',
+      },
+    ),
+  })
   await button(p, 'Process on Mac').tap()
   await expect(p.getByLabel('Mac voice')).toHaveValue('af_heart')
   await expect(p.getByRole('dialog')).toContainText('Kokoro 82M · BF16')

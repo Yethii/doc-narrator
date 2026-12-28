@@ -1,5 +1,30 @@
 # Doc Narrator Web verification
 
+## Word narration on the web
+
+Build `d4ec4e75c2921998`. Commands ran in the web directory. The private HTTPS address was supplied in `NARRATOR_ORIGIN`. The local test server ran in a separate shell and was stopped after testing.
+
+```sh
+npm ci --offline --no-audit --no-fund
+npm run check && node_modules/.bin/vite build >/tmp/dn-docx-build.log 2>&1 && node scripts/offline.mjs
+PORT=4194 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4194 npm test -- reader.spec.ts --grep 'Mac job' --reporter=line --output=/tmp/dn-word-mac
+TEST_URL=http://127.0.0.1:4194 npm test -- word.spec.ts --reporter=line --output=/tmp/dn-word-test
+npm run check
+/usr/bin/python3 scripts/background.py enable
+curl --retry 6 --retry-all-errors --retry-delay 2 -fs "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+curl -fs "$NARRATOR_ORIGIN/sw.js" | cmp - dist/sw.js
+TEST_URL="$NARRATOR_ORIGIN" npm test -- word.spec.ts reader.spec.ts --grep 'offline Word|shared Word|Mac job' --project=webkit --reporter=line --output=/tmp/dn-word-private
+```
+
+The build and type checks passed. All six local Chromium and WebKit cases passed. Both hosted files matched the build byte for byte. The hosted WebKit run passed all three cases. Browsers logged resource errors during simulated network loss. Playback advanced with networking disabled.
+
+- macOS textutil created a three-sentence DOCX. File selection, live Kokoro, device preparation, offline playback after reload and byte-for-byte export passed.
+- A simulated Shortcut paste exercised split text, headings, list items, hidden and deleted runs, a table and a malformed file. Reload recovered a simulated copy-only library entry with its edited title intact.
+- The real Mac Kokoro worker generated two voices. The test checked the encrypted request envelope, resumed after reload, played the saved recording offline and exported an MP3. The three exported samples each measured 6.504 seconds with `afinfo`.
+
+These tests used desktop browsers including mobile-sized WebKit. Physical iPhone playback, the iOS Share Sheet, lock-screen behavior and an upgrade on an existing phone were not tested.
+
 ## Per-document recordings and live playback
 
 Build `dfe107d7d44a84d8` was published to the existing private HTTPS host. The origin variable is the private host address. Commands ran in the web project. The temporary local servers and the simulator used synthetic test recordings. The web host kept its existing pairing and worker configuration.

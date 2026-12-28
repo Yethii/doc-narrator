@@ -1,10 +1,11 @@
 import { openDB, type DBSchema } from 'idb'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { isWord } from './parse'
 import packs from '../packs.json'
 
 export type Pack = keyof typeof packs
-export type Kind = 'PDF' | 'Text' | 'Markdown' | 'Article' | 'File'
+export type Kind = 'PDF' | 'Word' | 'Text' | 'Markdown' | 'Article' | 'File'
 export type Segment = {
   text: string
   block: number
@@ -34,6 +35,7 @@ export type RecordInfo = {
   id: string
   title: string
   kind: Kind
+  wordUnreadable?: boolean
   sourceBytes?: number
   sourceName?: string
   audioBytes?: number
@@ -197,6 +199,30 @@ export async function libraryDocs() {
   const docs = await database.getAll('docs')
   // Only look up large legacy payloads once, one record at a time.
   for (const d of docs) {
+    if (d.kind === 'File' && !d.wordUnreadable && isWord(d.sourceName || d.title)) {
+      // Upgrade a previously stored copy in place. Preserve its ID, original bytes and user edits.
+      try {
+        const file = await original(d.id)
+        if (!file) continue
+        const { wordParts } = await import('./word')
+        const parts = await wordParts(file).catch(() => undefined)
+        const tx = database.transaction('docs', 'readwrite')
+        const current = await tx.store.get(d.id)
+        if (current?.kind === 'File') {
+          if (parts) {
+            current.kind = 'Word'
+            current.parts = parts
+            if (current.title === current.sourceName)
+              current.title = current.title.replace(/\.docx$/i, '')
+          } else current.wordUnreadable = true
+          await tx.store.put(current, d.id)
+        }
+        await tx.done
+        if (current) Object.assign(d, current)
+      } catch {
+        // Retry on a later launch if storage or the offline module was unavailable.
+      }
+    }
     const source = !d.starter && d.sourceBytes === undefined
     const audio = d.audioVoice && !d.recordings
     if (!source && !audio) continue

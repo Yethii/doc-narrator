@@ -158,24 +158,38 @@ export async function importURL(input: string) {
   const doc = await fromHtml(html, url.href)
   return { doc: { ...doc, url: url.href }, source: new Blob([html], { type: 'text/html' }) }
 }
+export function isWord(name: string, mime = '') {
+  return (
+    /\.docx$/i.test(name) ||
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  )
+}
+
 export async function importFile(file: File, update?: (s: string) => void) {
   try {
     return await readFile(file, update)
   } catch {
     // Keep the original, including scans, encrypted PDFs and formats without a reader.
-    return { doc: makeDoc(file.name || 'Shared file', 'File', []), source: file }
+    const doc = makeDoc(file.name || 'Shared file', 'File', [])
+    if (isWord(file.name, file.type)) doc.wordUnreadable = true
+    return { doc, source: file }
   }
 }
 
 async function readFile(file: File, update?: (s: string) => void) {
   const title = file.name.replace(/\.[a-z0-9]+$/i, '')
   if (!file.size) throw Error('This file is empty.')
+  if (isWord(file.name, file.type)) {
+    update?.('Reading Word document…')
+    const { wordParts } = await import('./word')
+    return { doc: makeDoc(title, 'Word', await wordParts(file)), source: file }
+  }
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     const { parsePDF } = await import('./pdf')
     return { doc: await parsePDF(file, title, update), source: file }
   }
   if (!/\.(md|markdown|txt|html?|text)$/i.test(file.name) && !file.type.startsWith('text/'))
-    throw Error('Choose a PDF, Markdown, text or HTML file.')
+    throw Error('Choose a PDF, DOCX, Markdown, text or HTML file.')
   const text = await file.text()
   if (/\.html?$/i.test(file.name) || file.type === 'text/html')
     return { doc: await fromHtml(text), source: file }

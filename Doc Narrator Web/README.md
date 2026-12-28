@@ -1,6 +1,6 @@
 # Doc Narrator Web
 
-Doc Narrator is an installable document reader with offline speech, local document search and optional question answering. The web project has its own repository. It does not require Xcode, Apple code signing, an App Store account or a cloud inference service.
+Doc Narrator is an installable document reader with offline speech, local document search and optional question answering. The web project lives alongside the native app in this repository. It does not require Xcode, Apple code signing, an App Store account or a cloud inference service.
 
 ## Start on the Mac
 
@@ -32,6 +32,14 @@ After this migration the app checks on launch, on return, on reconnect and every
 The per-user login item `local.docnarrator.private` serves a copy from `~/Library/Application Support/Doc Narrator Web` at loopback port 4186. It starts Tailscale Serve on the existing private HTTPS port 9443 while signed in and connected. Anyone permitted to reach this port on your tailnet can get the app, signed installer and public models. Pairing is required for Mac narration. The app only keeps the Mac awake during a recording. This is independent of the desktop-only launcher on port 4185.
 
 `/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
+
+## Reading Word documents
+
+Choose **Add document** and select a `.docx`, or use **Send to Doc Narrator** and paste the shared file. On first launch after updating, the library checks existing Word copies for readable text and upgrades them in place. **Document options → Save a copy** exports the original file.
+
+The reader extracts body paragraphs, headings, list items and table rows locally. It reflows text and skips page layout, pictures, headers, footers and comments. It does not follow links or load external templates. **Play** uses the selected audio source. Install Kokoro under **Offline models** for offline live speech and **Prepare audio**. Choosing **Process on Mac** sends the narration text to your paired Mac and saves the completed recording on this device.
+
+Older `.doc` files need conversion to `.docx`. Password-protected, damaged and image-only documents remain available as copies. For large files the reader limits extraction to 64 MiB per file and 12 MiB for the main Word XML. Split oversized documents into smaller files before importing.
 
 ## Reading PDFs
 

@@ -98,7 +98,7 @@ export function Importer({
           >
             <UploadCloud />
             <strong>Choose files or drop them here</strong>
-            <span>Read PDFs, text, Markdown and HTML. Keep a copy of any other file.</span>
+            <span>Read PDFs, Word (.docx), text, Markdown and HTML. Keep a copy of any other file.</span>
           </button>
         </>
       ) : (
