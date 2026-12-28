@@ -10,7 +10,6 @@ import {
   AudioLines,
   Sparkles,
   Type,
-  X,
   Pause,
   Play,
   SkipBack,
@@ -23,6 +22,7 @@ import { clock, type RecordInfo } from '../data/store'
 import { player, type PlayerView } from '../audio/player'
 import { voiceName } from '../audio/voice'
 import { Busy, IconButton, Dialog, Choice } from './Common'
+import { Navigator } from './Navigator'
 const PDF = lazy(() => import('./PdfPage'))
 export type ReaderAction = 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
 type Props = {
@@ -50,20 +50,26 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
       go(page)
     }
   }, [continuous, page])
-  const [find, setFind] = useState(false),
-    [q, setQ] = useState('')
-  const [match, setMatch] = useState(0)
+  const [find, setFind] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === 'f' &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault()
+        setFind(true)
+      }
+    }
+    document.addEventListener('keydown', shortcut)
+    return () => document.removeEventListener('keydown', shortcut)
+  }, [])
   const index = now.id === doc.id ? now.index : doc.pos
   const active = doc.parts[index] || doc.parts[0]
-  const hits = useMemo(
-    () =>
-      !q.trim()
-        ? []
-        : doc.parts
-            .map((s, i) => (s.text.toLowerCase().includes(q.toLowerCase().trim()) ? i : -1))
-            .filter((i) => i >= 0),
-    [q, doc.parts],
-  )
   const blocks = useMemo(() => {
     const grouped: number[][] = []
     doc.parts.forEach((s, i) => {
@@ -86,12 +92,12 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
     if (box.top < viewport.top + 10 || box.bottom > viewport.bottom - 36)
       el.scrollIntoView({ block: 'center', behavior: 'instant' })
   }, [index, pdf, active.page])
-  const seekHit = (n: number) => {
-    if (!hits.length) return
-    const next = (n + hits.length) % hits.length
-    setMatch(next)
-    player.jump(hits[next], false)
-    if (pdf) go(doc.parts[hits[next]].page || 1, true)
+  function reveal(i: number) {
+    if (pdf) go(doc.parts[i].page || 1, true)
+    else
+      pane.current
+        ?.querySelector<HTMLElement>('[data-index="' + i + '"]')
+        ?.scrollIntoView({ block: 'center' })
   }
   return (
     <section className="reader">
@@ -103,9 +109,17 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
         <strong>{doc.title}</strong>
         {ring}
         <div className="controls">
-          <IconButton label="Find in document" active={find} onClick={() => setFind(!find)}>
+          <button
+            className="icon-btn"
+            ref={trigger}
+            title="Find in document"
+            aria-label="Find in document"
+            aria-haspopup="dialog"
+            aria-expanded={find}
+            onClick={() => setFind(true)}
+          >
             <Search />
-          </IconButton>
+          </button>
           <IconButton label="Reading settings" onClick={() => action('settings')}>
             <Type />
           </IconButton>
@@ -126,39 +140,16 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
         </div>
       </header>
       {details}
-      {find && (
-        <div className="find-bar controls">
-          <input
-            autoFocus
-            placeholder="Find in document"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value)
-              setMatch(-1)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') seekHit(match + 1)
-              if (e.key === 'Escape') setFind(false)
-            }}
-          />
-          <small>
-            {hits.length
-              ? match < 0
-                ? hits.length + ' found'
-                : match + 1 + ' of ' + hits.length
-              : 'No matches'}
-          </small>
-          <IconButton label="Previous match" onClick={() => seekHit(match - 1)}>
-            <ChevronLeft />
-          </IconButton>
-          <IconButton label="Next match" onClick={() => seekHit(match + 1)}>
-            <ChevronRight />
-          </IconButton>
-          <IconButton label="Close search" onClick={() => setFind(false)}>
-            <X />
-          </IconButton>
-        </div>
-      )}
+      <Navigator
+        doc={doc}
+        index={index}
+        open={find}
+        reveal={reveal}
+        close={() => {
+          setFind(false)
+          requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+        }}
+      />
       {doc.kind === 'PDF' && (
         <div className="pdf-bar controls">
           <button className="soft-btn" onClick={() => setPdf(!pdf)}>
@@ -214,7 +205,6 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
                       className={
                         'sentence ' +
                         (now.status === 'loading' ? 'buffering ' : '') +
-                        (find && hits.includes(i) ? 'hit ' : '') +
                         (doc.marks.some((m) => m.index === i) ? 'annotated' : '')
                       }
                       data-current={i === index}

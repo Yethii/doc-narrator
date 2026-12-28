@@ -33,6 +33,12 @@ The per-user login item `local.docnarrator.private` serves a copy from `~/Librar
 
 `/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
 
+## Find a passage offline
+
+Tap the magnifying glass in the reader or press **⌘F** or **Ctrl+F**. With the search field empty, choose a heading, a PDF page with readable text, or a sentence from an unstructured document. Type a word or phrase to see matching sentences and their locations. Search is case-insensitive and stays on this device.
+
+Tap a result or press **Enter** for the first match. Use the arrows to cycle through matches. **Back to** returns to the sentence where you started exploring, including the saved audio position if the recording is unchanged. Jumps preserve play or pause. Close the navigation strip to keep your new place. The return point and query last only while this reader is open.
+
 ## Reading Word documents
 
 Choose **Add document** and select a `.docx`, or use **Send to Doc Narrator** and paste the shared file. On first launch after updating, the library checks existing Word copies for readable text and upgrades them in place. **Document options → Save a copy** exports the original file.
