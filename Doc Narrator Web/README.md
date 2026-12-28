@@ -33,6 +33,12 @@ The per-user login item `local.docnarrator.private` serves a copy from `~/Librar
 
 `/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
 
+## Reading EPUB books
+
+Choose **Add document** and select an unprotected `.epub`, or paste a book from **Send to Doc Narrator**. Import works offline. The reader follows the book’s spine, skips navigation and non-linear supplements, and reflows text without loading linked sites, images, scripts or styles. Use the chapter menu to jump between headings. When a chapter has no heading, the reader can use its table of contents entry or page title. Install Kokoro under **Offline models** for offline speech.
+
+**Document options → Save a copy** exports the original bytes. The library also checks older EPUB copies for readable text on launch. Protected, image-only, damaged or unsupported books stay as copies. The reader supports UTF-8 EPUB 2 and 3 text, up to 64 MiB per archive, 4,096 entries, 1,024 reading-order documents, 4 MiB per chapter, 16 MiB of extracted files in total and 50,000 sentences.
+
 ## Reading Word documents
 
 Choose **Add document** and select a `.docx`, or use **Send to Doc Narrator** and paste the shared file. On first launch after updating, the library checks existing Word copies for readable text and upgrades them in place. **Document options → Save a copy** exports the original file.

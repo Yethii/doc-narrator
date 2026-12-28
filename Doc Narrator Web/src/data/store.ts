@@ -1,11 +1,11 @@
 import { openDB, type DBSchema } from 'idb'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { isWord } from './parse'
+import { isEpub, isWord } from './parse'
 import packs from '../packs.json'
 
 export type Pack = keyof typeof packs
-export type Kind = 'PDF' | 'Word' | 'Text' | 'Markdown' | 'Article' | 'File'
+export type Kind = 'PDF' | 'EPUB' | 'Word' | 'Text' | 'Markdown' | 'Article' | 'File'
 export type Segment = {
   text: string
   block: number
@@ -36,6 +36,7 @@ export type RecordInfo = {
   title: string
   kind: Kind
   wordUnreadable?: boolean
+  epubUnreadable?: boolean
   sourceBytes?: number
   sourceName?: string
   audioBytes?: number
@@ -199,22 +200,29 @@ export async function libraryDocs() {
   const docs = await database.getAll('docs')
   // Only look up large legacy payloads once, one record at a time.
   for (const d of docs) {
-    if (d.kind === 'File' && !d.wordUnreadable && isWord(d.sourceName || d.title)) {
+    const name = d.sourceName || d.title
+    const epub = isEpub(name)
+    if (d.kind === 'File' && (epub ? !d.epubUnreadable : !d.wordUnreadable && isWord(name))) {
       // Upgrade a previously stored copy in place. Preserve its ID, original bytes and user edits.
       try {
         const file = await original(d.id)
         if (!file) continue
-        const { wordParts } = await import('./word')
-        const parts = await wordParts(file).catch(() => undefined)
+        const book = epub
+          ? await (await import('./epub')).readEpub(file).catch(() => undefined)
+          : await (await import('./word')).wordParts(file).then(
+              (parts) => ({ parts, title: '' }),
+              () => undefined,
+            )
         const tx = database.transaction('docs', 'readwrite')
         const current = await tx.store.get(d.id)
         if (current?.kind === 'File') {
-          if (parts) {
-            current.kind = 'Word'
-            current.parts = parts
+          if (book) {
+            current.kind = epub ? 'EPUB' : 'Word'
+            current.parts = book.parts
             if (current.title === current.sourceName)
-              current.title = current.title.replace(/\.docx$/i, '')
-          } else current.wordUnreadable = true
+              current.title = book.title || current.title.replace(/\.(docx|epub)$/i, '')
+          } else if (epub) current.epubUnreadable = true
+          else current.wordUnreadable = true
           await tx.store.put(current, d.id)
         }
         await tx.done

@@ -158,6 +158,10 @@ export async function importURL(input: string) {
   const doc = await fromHtml(html, url.href)
   return { doc: { ...doc, url: url.href }, source: new Blob([html], { type: 'text/html' }) }
 }
+export function isEpub(name: string, mime = '') {
+  return /\.epub$/i.test(name) || mime === 'application/epub+zip'
+}
+
 export function isWord(name: string, mime = '') {
   return (
     /\.docx$/i.test(name) ||
@@ -171,7 +175,8 @@ export async function importFile(file: File, update?: (s: string) => void) {
   } catch {
     // Keep the original, including scans, encrypted PDFs and formats without a reader.
     const doc = makeDoc(file.name || 'Shared file', 'File', [])
-    if (isWord(file.name, file.type)) doc.wordUnreadable = true
+    if (isEpub(file.name, file.type)) doc.epubUnreadable = true
+    else if (isWord(file.name, file.type)) doc.wordUnreadable = true
     return { doc, source: file }
   }
 }
@@ -179,6 +184,12 @@ export async function importFile(file: File, update?: (s: string) => void) {
 async function readFile(file: File, update?: (s: string) => void) {
   const title = file.name.replace(/\.[a-z0-9]+$/i, '')
   if (!file.size) throw Error('This file is empty.')
+  if (isEpub(file.name, file.type)) {
+    update?.('Reading EPUB chapters…')
+    const { readEpub } = await import('./epub')
+    const book = await readEpub(file)
+    return { doc: makeDoc(book.title || title, 'EPUB', book.parts), source: file }
+  }
   if (isWord(file.name, file.type)) {
     update?.('Reading Word document…')
     const { wordParts } = await import('./word')
@@ -189,7 +200,7 @@ async function readFile(file: File, update?: (s: string) => void) {
     return { doc: await parsePDF(file, title, update), source: file }
   }
   if (!/\.(md|markdown|txt|html?|text)$/i.test(file.name) && !file.type.startsWith('text/'))
-    throw Error('Choose a PDF, DOCX, Markdown, text or HTML file.')
+    throw Error('Choose a PDF, EPUB, DOCX, Markdown, text or HTML file.')
   const text = await file.text()
   if (/\.html?$/i.test(file.name) || file.type === 'text/html')
     return { doc: await fromHtml(text), source: file }

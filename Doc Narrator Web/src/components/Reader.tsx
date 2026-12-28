@@ -72,6 +72,11 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
     })
     return grouped
   }, [doc.parts])
+  const headings = useMemo(
+    () => (doc.kind === 'EPUB' ? blocks.filter(([i]) => doc.parts[i].type === 'heading') : []),
+    [blocks, doc.kind, doc.parts],
+  )
+  const currentHeading = headings.findLast(([i]) => i <= index)?.[0] ?? 0
   const marked = doc.marks.some((m) => m.index === index)
   const pane = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -157,6 +162,23 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
           <IconButton label="Close search" onClick={() => setFind(false)}>
             <X />
           </IconButton>
+        </div>
+      )}
+      {headings.length > 0 && (
+        <div className="pdf-bar controls">
+          <BookOpen size={16} />
+          <Choice
+            label="Chapter"
+            value={String(currentHeading)}
+            onChange={(v) => player.jump(Number(v), false)}
+          >
+            {headings[0][0] > 0 && <option value="0">Beginning</option>}
+            {headings.map((group) => (
+              <option key={group[0]} value={group[0]}>
+                {group.map((i) => doc.parts[i].text).join(' ')}
+              </option>
+            ))}
+          </Choice>
         </div>
       )}
       {doc.kind === 'PDF' && (
