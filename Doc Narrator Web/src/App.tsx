@@ -17,6 +17,7 @@ import { Updates, useUpdates } from './components/Updates'
 import { Brand, Busy, IconButton, Cover } from './components/Common'
 import { Library, type Section } from './components/Library'
 import { Importer } from './components/Importer'
+import { ListeningMode } from './components/ListeningMode'
 import { Reader, SpeedDialog, type ReaderAction } from './components/Reader'
 import { AudioOptions, Models, Settings, type Installed, type Prep } from './components/Offline'
 import { Menu, MarkDialog, TimerDialog } from './components/Tools'
@@ -62,6 +63,7 @@ export default function App() {
   const [reader, setReader] = useState('')
   const [panel, setPanel] = useState(false)
   const [modal, setModal] = useState<Modal>('')
+  const listening = modal === 'listening'
   const [target, setTarget] = useState(''),
     [markIndex, setMarkIndex] = useState(0)
   const [packs, setPacks] = useState<Installed>({ voice: false, assistant: false })
@@ -195,9 +197,11 @@ export default function App() {
       .querySelector('meta[name=theme-color]')
       ?.setAttribute(
         'content',
-        getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+        listening
+          ? '#000000'
+          : getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
       )
-  }, [theme])
+  }, [theme, listening])
   useEffect(() => {
     localStorage.setItem('pageLayout', continuous ? 'continuous' : 'single')
     localStorage.setItem('nightPDF', nightPDF ? 'on' : 'off')
@@ -497,6 +501,12 @@ export default function App() {
       </IconButton>
     </div>
   )
+  const toast = notification && (
+    <button className="toast" role="status" onClick={() => notify('')}>
+      {notification}
+      <X />
+    </button>
+  )
   return (
     <div className={'app ' + (doc ? 'reading' : '') + (panel ? ' nav-open' : '')}>
       {!doc && (
@@ -697,11 +707,12 @@ export default function App() {
           )}
         </>
       )}
-      {notification && (
-        <button className="toast" role="status" onClick={() => notify('')}>
-          {notification}
-          <X />
-        </button>
+      {doc && listening ? (
+        <ListeningMode doc={doc} now={now} close={close}>
+          {toast}
+        </ListeningMode>
+      ) : (
+        toast
       )}
     </div>
   )

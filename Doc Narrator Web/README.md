@@ -33,6 +33,12 @@ The per-user login item `local.docnarrator.private` serves a copy from `~/Librar
 
 `/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
 
+## Listening mode
+
+Open a document and choose **Listen** (the headphones icon on smaller screens). The current sentence appears above a preview of the next one. Use the down arrow at the top or press **Escape** to return to the same reader. Switching views leaves playback and your reading theme intact.
+
+Use the previous and next buttons to move by sentence. For saved recordings, drag the timeline to seek, use its arrow keys for tenths of a second, or jump back and forward ten seconds. Live speech uses sentence positions. The speed control is shared with the reader. Turn on Reduce Motion in your device settings to disable the sentence and waveform animations.
+
 ## Reading Word documents
 
 Choose **Add document** and select a `.docx`, or use **Send to Doc Narrator** and paste the shared file. On first launch after updating, the library checks existing Word copies for readable text and upgrades them in place. **Document options → Save a copy** exports the original file.

@@ -1,5 +1,6 @@
 import { type ReactNode, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Headphones,
   ChevronLeft,
   ChevronRight,
   Bookmark,
@@ -23,8 +24,10 @@ import { clock, type RecordInfo } from '../data/store'
 import { player, type PlayerView } from '../audio/player'
 import { voiceName } from '../audio/voice'
 import { Busy, IconButton, Dialog, Choice } from './Common'
+import { playbackSpeeds } from './ListeningMode'
 const PDF = lazy(() => import('./PdfPage'))
-export type ReaderAction = 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
+export type ReaderAction =
+  'listening' | 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
 type Props = {
   ring?: ReactNode
   details?: ReactNode
@@ -103,6 +106,16 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
         <strong>{doc.title}</strong>
         {ring}
         <div className="controls">
+          <button
+            className="listening-open"
+            aria-label="Listening mode"
+            title="Listening mode"
+            aria-haspopup="dialog"
+            onClick={() => action('listening')}
+          >
+            <Headphones />
+            <span>Listen</span>
+          </button>
           <IconButton label="Find in document" active={find} onClick={() => setFind(!find)}>
             <Search />
           </IconButton>
@@ -331,7 +344,7 @@ export function SpeedDialog({ close }: { close: () => void }) {
   return (
     <Dialog title="Playback speed" close={close}>
       <div className="choice-grid">
-        {[0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
+        {playbackSpeeds.map((n) => (
           <button
             className={player.speed === n ? 'chosen' : ''}
             key={n}
