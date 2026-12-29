@@ -52,9 +52,11 @@ export function Menu({
         {!!doc.audioBytes && <div>Saved audio · {fileSize(doc.audioBytes)}</div>}
         {doc.kind === 'File' && (
           <div>
-            {doc.wordUnreadable
-              ? 'Saved as a copy. Could not read this Word file. Try an unprotected .docx with selectable text or export a text PDF.'
-              : 'Saved on this device. No readable text was found for narration.'}
+            {doc.epubUnreadable
+              ? 'Saved as a copy. Try a smaller, unprotected EPUB with selectable text.'
+              : doc.wordUnreadable
+                ? 'Saved as a copy. Could not read this Word file. Try an unprotected .docx with selectable text or export a text PDF.'
+                : 'Saved on this device. No readable text was found for narration.'}
           </div>
         )}
       </div>

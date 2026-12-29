@@ -1,0 +1,42 @@
+# Doc Narrator Web RC1
+
+**Testing required before stable release.** The six changes below ship together in candidate `c0207d489ed080ea`. The installed app checks for a release and asks for approval. Choose **Later** to keep the current version. The older app displays its usual update prompt. After accepting, check **Settings** for **Doc Narrator RC1 · c0207d48**.
+
+The known working fallback is `fallback-web-d4ec4e75` at `d180767`, build `d4ec4e75c2921998`. This matches the private host before the trial. The user confirmed that lock-screen playback was working. We could not remotely inspect the phone's cached version.
+
+## Phone acceptance checklist
+
+Use an existing Home Screen installation. Keep the same origin and preserve website data. Do not reinstall or clear storage.
+
+- [ ] Check existing documents, positions, notes, saved MP3s, pairing and offline model availability after updating.
+- [ ] Try the [library](library-next.md) filters, grid, favorites and resume. **Downloaded** includes sample and prepared recordings.
+- [ ] Jump from a PDF page or Word heading to a search result, then return while playing. Check the playback position.
+- [ ] Switch to **Listen**, seek, rotate and return. Play a saved recording through several sentences while locked. Repeat with the usual live voice and compare with the fallback.
+- [ ] Import an unprotected EPUB offline, navigate chapters, play across a chapter boundary and export the original. Protected and image-only books remain copies.
+- [ ] Try a pronunciation change in live speech and both preparation modes. Check that old MP3s still play. Unchanged legacy phone drafts should resume. Edits affecting the spoken text may restart a draft after reload.
+- [ ] Export TXT, SRT and VTT for a saved recording and compare with playback. These files contain document text. Keep them private.
+- [ ] Check a long real research paper and a new share from Shortcuts. Confirm no clipping or blocked controls on the phone.
+
+Keep this candidate in testing until the phone checks pass and the owner accepts the result. Do not promote automatically.
+
+## Restoring the private host
+
+The release operator kept a separate local copy of the previously served web bundle outside the rotating build folders. To offer that bundle again on the same private host, run the following on the hosting Mac. The switch affects every device using that host. It does not erase client storage or rewind document changes.
+
+```sh
+cd "$HOME/Library/Application Support/Doc Narrator Web" || exit 1
+python3 - <<'PY'
+from pathlib import Path
+import json, tempfile
+root = Path.cwd()
+saved = root / 'fallback-d4ec4e75c2921998'
+assert json.loads((saved/'release.json').read_text())['version'] == 'd4ec4e75c2921998'
+assert (root/'dist').is_symlink()
+with tempfile.TemporaryDirectory(dir=root) as folder:
+    link = Path(folder)/'previous'
+    link.symlink_to(saved)
+    link.replace(root/'dist')
+PY
+```
+
+On the phone use **Settings → Check for updates → Update and reopen**. Verify **d4ec4e75**. This is an app rollback only. The old reader lacks the new EPUB parser and pronunciation editor. Export essential originals and recordings before testing. The Git fallback tag preserves the source separately from the local bundle and optional models.

@@ -1,5 +1,7 @@
 # Doc Narrator Web
 
+**Release candidate 1 · testing required.** This bundle combines the library redesign, navigation, listening mode, EPUB, pronunciations and timed exports. The working fallback is tagged `fallback-web-d4ec4e75`. See [trial notes](docs/trial.md).
+
 Doc Narrator is an installable document reader with offline speech, local document search and optional question answering. The web project lives alongside the native app in this repository. It does not require Xcode, Apple code signing, an App Store account or a cloud inference service.
 
 ## Start on the Mac
@@ -32,6 +34,24 @@ After this migration the app checks on launch, on return, on reconnect and every
 The per-user login item `local.docnarrator.private` serves a copy from `~/Library/Application Support/Doc Narrator Web` at loopback port 4186. It starts Tailscale Serve on the existing private HTTPS port 9443 while signed in and connected. Anyone permitted to reach this port on your tailnet can get the app, signed installer and public models. Pairing is required for Mac narration. The app only keeps the Mac awake during a recording. This is independent of the desktop-only launcher on port 4185.
 
 `/usr/bin/python3 scripts/background.py enable` installs or refreshes the login item from a production build. Run it from the web project with Node, Tailscale and the Apple developer tools installed. Future `npm run build` runs publish an updated app to that directory when enabled. To restart the service after changing host code, run enable again once recording jobs are done. To disable hosting, open **Disable automatic hosting.command**. This retains the cached build and device libraries.
+
+## Reading EPUB books
+
+Choose **Add document** and select an unprotected `.epub`, or paste a book from **Send to Doc Narrator**. Import works offline. The reader follows the book’s spine, skips navigation and non-linear supplements, and reflows text without loading linked sites, images, scripts or styles. Use the chapter menu to jump between headings. When a chapter has no heading, the reader can use its table of contents entry or page title. Install Kokoro under **Offline models** for offline speech.
+
+**Document options → Save a copy** exports the original bytes. The library also checks older EPUB copies for readable text on launch. Protected, image-only, damaged or unsupported books stay as copies. The reader supports UTF-8 EPUB 2 and 3 text, up to 64 MiB per archive, 4,096 entries, 1,024 reading-order documents, 4 MiB per chapter, 16 MiB of extracted files in total and 50,000 sentences.
+
+## Find a passage offline
+
+Tap the magnifying glass in the reader or press **⌘F** or **Ctrl+F**. With the search field empty, choose a heading, a PDF page with readable text, or a sentence from an unstructured document. Type a word or phrase to see matching sentences and their locations. Search is case-insensitive and stays on this device.
+
+Tap a result or press **Enter** for the first match. Use the arrows to cycle through matches. **Back to** returns to the sentence where you started exploring, including the saved audio position if the recording is unchanged. Jumps preserve play or pause. Close the navigation strip to keep your new place. The return point and query last only while this reader is open.
+
+## Listening mode
+
+Open a document and choose **Listen** (the headphones icon on smaller screens). The current sentence appears above a preview of the next one. Use the down arrow at the top or press **Escape** to return to the same reader. Switching views leaves playback and your reading theme intact.
+
+Use the previous and next buttons to move by sentence. For saved recordings, drag the timeline to seek, use its arrow keys for tenths of a second, or jump back and forward ten seconds. Live speech uses sentence positions. The speed control is shared with the reader. Turn on Reduce Motion in your device settings to disable the sentence and waveform animations.
 
 ## Reading Word documents
 
@@ -74,6 +94,17 @@ uv venv --python 3.12 "$BASE/kokoro"
 uv pip install --python "$BASE/kokoro/bin/python" --link-mode copy --only-binary :all: -r scripts/kokoro.lock
 /usr/bin/python3 scripts/background.py enable
 ```
+
+## Pronunciation dictionary
+
+Open **Settings → Pronunciation dictionary**, or tap the voice in the reader and choose **Pronunciation dictionary**. Type the **Written term** exactly as printed. Under **Say as**, spell out the pronunciation in plain text. Try “Siobhán” → “Shiv awn”, “MRI” → “M R I”, or “CRISPR” → “crisper”.
+
+The reader previews the first matching sentence or the term itself. Edit **Preview text** to try another sentence. **Listen** pauses playback and uses the local live voice. The preview stays on this device. Tap **Add pronunciation** to save, or use the pencil or trash button beside a saved term to change or delete it.
+
+- Matching respects capitalization and whole words within one sentence. The longest matching phrase wins. Replacements are spoken once, without applying more rules to the replacement itself. The reader, search results, bookmarks and sentence numbers keep the original text and positions.
+- The dictionary works offline across documents in this browser or Home Screen installation. It holds up to 250 entries. Clearing site data also clears these entries.
+- Saving an edit pauses live playback at the current sentence. Tap **Play** to resume. For a document with saved audio, use **Play live** or **New recording** to hear edits. Existing MP3s stay unchanged.
+- Each new recording uses the pronunciations present when preparation starts, after any paper filtering. **Process on Mac** sends the resulting spoken lines encrypted to the paired Mac. Unused dictionary entries stay local. A running recording keeps its original text. After a reload, a phone draft restarts if the spoken lines changed. Older drafts can resume with matching voice, paper settings and text. An accepted Mac job keeps its original text across reloads.
 
 ## Live playback and offline recording
 
@@ -139,3 +170,7 @@ npm test
 ```
 
 To run against the local launcher, use `TEST_URL=http://127.0.0.1:4185 npm test`. The suite uses separate browser profiles, actual model files, and offline browser contexts. WebKit in a mobile viewport exercises the browser engine on the Mac. Device performance, Home Screen installation and physical lock behavior need device testing.
+
+## Timed text
+
+Open **Voice and saved audio** and expand **Export transcript or subtitles** below a recording. Choose TXT for a timestamped transcript, SRT for subtitles, or VTT for web captions. Export the matching MP3 separately. Each file uses the saved sentence timings and the document text with paper filtering when applicable. This is an approximation of spoken delivery. Pronunciations and pauses can differ. Exported files contain private text and remain outside the library after deletion.

@@ -1,3 +1,4 @@
+import { transcript, type Format } from '../audio/captions'
 import { useState } from 'react'
 import { AudioLines, Check, Download, Pause, Play, Trash2 } from 'lucide-react'
 import { clock, fileSize, message, type RecordInfo, type Recording } from '../data/store'
@@ -41,13 +42,15 @@ export function Recordings({
       setBusy(false)
     }
   }
-  async function exportCopy(item: Recording) {
+  async function exportCopy(item: Recording, format?: Format) {
     const track = await trackFor(doc, item.id)
     if (!track) throw Error('Recording unavailable.')
     const stamp = item.created
       ? ' ' + new Date(item.created).toISOString().slice(0, 19).replace(/[:T]/g, '-')
       : ''
-    download(track.blob, doc.title + ' - ' + voiceName(item.voice) + stamp + '.mp3')
+    const base = doc.title + ' - ' + voiceName(item.voice) + stamp
+    if (format) download(transcript(doc, track, !!item.paper, format), base + '.' + format)
+    else download(track.blob, base + '.mp3')
   }
   return (
     <section className="recordings" aria-label="Audio sources">
@@ -163,6 +166,26 @@ export function Recordings({
                   </button>
                 )}
               </div>
+            )}
+            {confirm !== item.id && (
+              <details className="caption-export">
+                <summary>Export transcript or subtitles</summary>
+                <p>
+                  Save a separate copy of the narration text with sentence timings. Private notes are
+                  excluded.
+                </p>
+                <div className="recording-actions">
+                  {(['txt', 'srt', 'vtt'] as const).map((format) => (
+                    <button
+                      key={format}
+                      disabled={busy}
+                      onClick={() => run(() => exportCopy(item, format))}
+                    >
+                      {format === 'txt' ? 'Text · TXT' : format.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </details>
             )}
           </article>
         )

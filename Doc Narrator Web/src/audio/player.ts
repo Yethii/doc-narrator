@@ -1,6 +1,7 @@
 import { db, message, seconds, type RecordInfo, type Track } from '../data/store'
-import { synth, localSpeakers } from './voice'
+import { synth, selectedSpeaker } from './voice'
 import { liveSentence, pendingLocal } from './local'
+import { dictionaryKey, pronunciationFor, readDictionary } from './pronunciation'
 import { pendingMac } from './mac'
 import baked from '../data/sample-audio.json'
 
@@ -83,7 +84,20 @@ export class Player {
       finished,
     })
   }
+  private pronounce = pronunciationFor(readDictionary())
+  refreshPronunciations() {
+    this.pronounce = pronunciationFor(readDictionary())
+    // Queued clips are keyed by sentence index. The synth cache itself is
+    // keyed by the final voice and text, so it remains safe to reuse.
+    if (!this.current || this.current.audioVoice) return
+    if (this.state.status !== 'paused') this.pause()
+    this.clearLive()
+    this.setAudio()
+  }
   constructor() {
+    window.addEventListener('storage', (event) => {
+      if (event.key === dictionaryKey || event.key === null) this.refreshPronunciations()
+    })
     this.audio.preload = 'auto'
     document.body.appendChild(this.audio)
     this.audio.addEventListener('timeupdate', this.sync)
@@ -279,6 +293,10 @@ export class Player {
     localStorage.setItem('voice', id)
     this.emit({})
   }
+  // UI snapshots lag the media clock between timeupdate events.
+  recordingOffset() {
+    return this.track && this.state.ready ? this.audio.currentTime : undefined
+  }
   seek(time: number) {
     if (!this.current) return
     const t = Math.min(this.state.total, Math.max(0, time))
@@ -349,7 +367,13 @@ export class Player {
   private buffer(i: number) {
     for (let n = i; n < Math.min(i + 3, this.current!.parts.length); n++) {
       if (this.queue.has(n)) continue
-      const job = liveSentence(this.current!, n, this.voice, this.live.signal)
+      const job = liveSentence(
+        this.current!.id,
+        n,
+        this.pronounce(this.current!.parts[n].text),
+        this.voice,
+        this.live.signal,
+      )
       this.queue.set(n, job)
       job.catch(() => {
         if (this.queue.get(n) === job) this.queue.delete(n)
@@ -361,9 +385,10 @@ export class Player {
   private batch(start: number, chars: number, limit: number) {
     const lines: string[] = []
     for (const part of this.current!.parts.slice(start, start + limit)) {
-      if (lines.length && part.text.length > chars) break
-      lines.push(part.text)
-      chars -= part.text.length + 1
+      const text = this.pronounce(part.text)
+      if (lines.length && text.length > chars) break
+      lines.push(text)
+      chars -= text.length + 1
     }
     return lines
   }
@@ -380,11 +405,7 @@ export class Player {
     this.persist()
     try {
       if (!this.track && this.voice === 'system') {
-        const all = localSpeakers()
-        const voice =
-          all.find((s) => s.voiceURI === localStorage.getItem('systemVoice')) ||
-          all.find((s) => s.lang.startsWith('en')) ||
-          all[0]
+        const voice = selectedSpeaker()
         if (!voice) {
           this.emit({ status: 'paused' })
           this.problem('No local system voice was found. Install Kokoro for offline narration.', true)

@@ -1,5 +1,32 @@
 # Doc Narrator Web verification
 
+## RC1 · six features in one trial
+
+This combined build `c0207d489ed080ea` is pending [phone acceptance](docs/trial.md). The prior hosted release matched the local fallback manifest and service worker. A recursive comparison of the saved bundle against the hosted directory found no differences. The working fallback tag is `fallback-web-d4ec4e75`.
+
+I ran these commands from the integrated snapshot. Each local host ran in its own shell. Builds used the lockfile and the same local model files. The build command deliberately skips automatic publication during testing.
+
+```sh
+npm --ignore-scripts run build
+PORT=4274 node scripts/serve.mjs
+FALLBACK_BUILD="$HOME/Library/Application Support/Doc Narrator Web/fallback-d4ec4e75c2921998" TEST_URL=http://127.0.0.1:4274 npm test -- trial-update.spec.ts nav-parent.spec.ts mode-parent.spec.ts base.spec.ts word.spec.ts share.spec.ts epub.spec.ts epub-parent.spec.ts epub-resource.spec.ts navigator.spec.ts listening.spec.ts library-next.spec.ts pronunciation.spec.ts captions.spec.ts audit.spec.ts updates.spec.ts reader.spec.ts --grep-invert 'Mac job|pending wake|resumed local' --workers=4 --reporter=line --output=results
+PORT=4275 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4275 npm test -- reader.spec.ts mac-parent.spec.ts --grep 'Mac job|Mac Kokoro|pending wake|resumed local' --workers=1 --reporter=line --output=audio-results
+PORT=4276 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4276 npm test -- mac-parent.spec.ts --reporter=line --output=mac-results
+```
+
+A preliminary Chromium run returned to 2.90 seconds when playback had passed 3 seconds. The navigator now reads the current recording clock at the jump. The first Mac pronunciation test on port 4275 failed in the test setup when a removed helper was referenced. The corrected test on 4276 passed in both engines using the real local Mac worker. Each browser generated a 7.2-second recording, retained the original written text and played the recording after an offline reload. Simulated loss of network access generated resource errors in the browser logs.
+
+The upgrade test uses the archived working build, a synthetic saved document and the app's own update controls in both directions. The legacy draft test removes the new text fingerprint from a real partial recording to exercise migration. It also changes a term and checks that the new audio uses consistent pronunciation. The operating system voice tests use a stand-in. The physical phone, Share Sheet, real screen locking, and a full-length personal document have not been tested on this candidate.
+
+The main run passed 88 cases. The additional audio run passed seven and had the one setup failure described above. The corrected Mac pronunciation rerun passed both cases. Both browser engines resumed at sentence 25 after a reload at sentence 25. The final combined test below passed twice. It used the same EPUB to exercise pronunciations, offline recording, library filters, search, listening mode and WebVTT export. In total 98 distinct browser cases passed after correcting the test helper.
+
+```sh
+PORT=4277 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4277 npm test -- epub.spec.ts --grep 'offline trial' --workers=2 --reporter=line --output=combined
+```
+
 ## Word narration on the web
 
 Build `d4ec4e75c2921998`. Commands ran in the web directory. The private HTTPS address was supplied in `NARRATOR_ORIGIN`. The local test server ran in a separate shell and was stopped after testing.

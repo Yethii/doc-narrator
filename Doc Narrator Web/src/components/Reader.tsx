@@ -1,5 +1,6 @@
 import { type ReactNode, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Headphones,
   ChevronLeft,
   ChevronRight,
   Bookmark,
@@ -10,7 +11,6 @@ import {
   AudioLines,
   Sparkles,
   Type,
-  X,
   Pause,
   Play,
   SkipBack,
@@ -23,8 +23,11 @@ import { clock, type RecordInfo } from '../data/store'
 import { player, type PlayerView } from '../audio/player'
 import { voiceName } from '../audio/voice'
 import { Busy, IconButton, Dialog, Choice } from './Common'
+import { Navigator } from './Navigator'
+import { playbackSpeeds } from './ListeningMode'
 const PDF = lazy(() => import('./PdfPage'))
-export type ReaderAction = 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
+export type ReaderAction =
+  'listening' | 'mac' | 'audio' | 'menu' | 'ask' | 'mark' | 'settings' | 'speed' | 'timer'
 type Props = {
   ring?: ReactNode
   details?: ReactNode
@@ -50,20 +53,26 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
       go(page)
     }
   }, [continuous, page])
-  const [find, setFind] = useState(false),
-    [q, setQ] = useState('')
-  const [match, setMatch] = useState(0)
+  const [find, setFind] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === 'f' &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault()
+        setFind(true)
+      }
+    }
+    document.addEventListener('keydown', shortcut)
+    return () => document.removeEventListener('keydown', shortcut)
+  }, [])
   const index = now.id === doc.id ? now.index : doc.pos
   const active = doc.parts[index] || doc.parts[0]
-  const hits = useMemo(
-    () =>
-      !q.trim()
-        ? []
-        : doc.parts
-            .map((s, i) => (s.text.toLowerCase().includes(q.toLowerCase().trim()) ? i : -1))
-            .filter((i) => i >= 0),
-    [q, doc.parts],
-  )
   const blocks = useMemo(() => {
     const grouped: number[][] = []
     doc.parts.forEach((s, i) => {
@@ -72,6 +81,11 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
     })
     return grouped
   }, [doc.parts])
+  const headings = useMemo(
+    () => (doc.kind === 'EPUB' ? blocks.filter(([i]) => doc.parts[i].type === 'heading') : []),
+    [blocks, doc.kind, doc.parts],
+  )
+  const currentHeading = headings.findLast(([i]) => i <= index)?.[0] ?? 0
   const marked = doc.marks.some((m) => m.index === index)
   const pane = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -86,12 +100,12 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
     if (box.top < viewport.top + 10 || box.bottom > viewport.bottom - 36)
       el.scrollIntoView({ block: 'center', behavior: 'instant' })
   }, [index, pdf, active.page])
-  const seekHit = (n: number) => {
-    if (!hits.length) return
-    const next = (n + hits.length) % hits.length
-    setMatch(next)
-    player.jump(hits[next], false)
-    if (pdf) go(doc.parts[hits[next]].page || 1, true)
+  function reveal(i: number) {
+    if (pdf) go(doc.parts[i].page || 1, true)
+    else
+      pane.current
+        ?.querySelector<HTMLElement>('[data-index="' + i + '"]')
+        ?.scrollIntoView({ block: 'center' })
   }
   return (
     <section className="reader">
@@ -103,9 +117,27 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
         <strong>{doc.title}</strong>
         {ring}
         <div className="controls">
-          <IconButton label="Find in document" active={find} onClick={() => setFind(!find)}>
+          <button
+            className="listening-open"
+            aria-label="Listening mode"
+            title="Listening mode"
+            aria-haspopup="dialog"
+            onClick={() => action('listening')}
+          >
+            <Headphones />
+            <span>Listen</span>
+          </button>
+          <button
+            className="icon-btn"
+            ref={trigger}
+            title="Find in document"
+            aria-label="Find in document"
+            aria-haspopup="dialog"
+            aria-expanded={find}
+            onClick={() => setFind(true)}
+          >
             <Search />
-          </IconButton>
+          </button>
           <IconButton label="Reading settings" onClick={() => action('settings')}>
             <Type />
           </IconButton>
@@ -126,37 +158,31 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
         </div>
       </header>
       {details}
-      {find && (
-        <div className="find-bar controls">
-          <input
-            autoFocus
-            placeholder="Find in document"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value)
-              setMatch(-1)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') seekHit(match + 1)
-              if (e.key === 'Escape') setFind(false)
-            }}
-          />
-          <small>
-            {hits.length
-              ? match < 0
-                ? hits.length + ' found'
-                : match + 1 + ' of ' + hits.length
-              : 'No matches'}
-          </small>
-          <IconButton label="Previous match" onClick={() => seekHit(match - 1)}>
-            <ChevronLeft />
-          </IconButton>
-          <IconButton label="Next match" onClick={() => seekHit(match + 1)}>
-            <ChevronRight />
-          </IconButton>
-          <IconButton label="Close search" onClick={() => setFind(false)}>
-            <X />
-          </IconButton>
+      <Navigator
+        doc={doc}
+        index={index}
+        open={find}
+        reveal={reveal}
+        close={() => {
+          setFind(false)
+          requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+        }}
+      />
+      {headings.length > 0 && (
+        <div className="pdf-bar controls">
+          <BookOpen size={16} />
+          <Choice
+            label="Chapter"
+            value={String(currentHeading)}
+            onChange={(v) => player.jump(Number(v), false)}
+          >
+            {headings[0][0] > 0 && <option value="0">Beginning</option>}
+            {headings.map((group) => (
+              <option key={group[0]} value={group[0]}>
+                {group.map((i) => doc.parts[i].text).join(' ')}
+              </option>
+            ))}
+          </Choice>
         </div>
       )}
       {doc.kind === 'PDF' && (
@@ -214,7 +240,6 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
                       className={
                         'sentence ' +
                         (now.status === 'loading' ? 'buffering ' : '') +
-                        (find && hits.includes(i) ? 'hit ' : '') +
                         (doc.marks.some((m) => m.index === i) ? 'annotated' : '')
                       }
                       data-current={i === index}
@@ -331,7 +356,7 @@ export function SpeedDialog({ close }: { close: () => void }) {
   return (
     <Dialog title="Playback speed" close={close}>
       <div className="choice-grid">
-        {[0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((n) => (
+        {playbackSpeeds.map((n) => (
           <button
             className={player.speed === n ? 'chosen' : ''}
             key={n}
