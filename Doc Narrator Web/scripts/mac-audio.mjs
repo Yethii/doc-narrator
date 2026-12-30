@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { available, home, runKokoro } from './kokoro.mjs'
 
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-const lifetime = 600000
+const lifetime = 24 * 60 * 60 * 1000
 export function macAudio(_root, local) {
   const remote = process.env.NARRATOR_ORIGIN
   if (remote && !/^https:\/\/[a-z0-9.-]+\.ts\.net:9443$/.test(remote))
@@ -15,16 +15,23 @@ export function macAudio(_root, local) {
   const enabled = !!Number(local.port) && available()
   const devices = join(home, 'paired', digest(origin))
   const ephemeral = randomBytes(32)
+  const waiting = new Map()
   let challenge, current
   let failures = []
   function clear(job) {
-    if (current !== job) return
-    current = undefined
+    if (current === job) current = undefined
+    else if (!waiting.delete(job.id)) return
     clearTimeout(job.timer)
     job.child?.kill()
     job.ready?.(false)
     job.data = undefined
     job.parts = []
+  }
+  function hold(job) {
+    current = undefined
+    job.until = Date.now() + lifetime
+    waiting.set(job.id, job)
+    expire(job, lifetime)
   }
   function expire(job, ms) {
     clearTimeout(job.timer)
@@ -105,10 +112,12 @@ export function macAudio(_root, local) {
       job.child = undefined
       if (code === 0 && receiving && size > 40 && size <= 128000000) {
         job.data = Buffer.concat(fragments)
-        expire(job, lifetime)
+        if (job.released && job.released === job.parts.length) clear(job)
+        else hold(job)
       } else {
         job.failed = true
-        expire(job, job.parts.some(Boolean) ? lifetime : 30000)
+        if (job.parts.some(Boolean)) hold(job)
+        else expire(job, 30000)
       }
       job.ready(false)
     })
@@ -172,23 +181,34 @@ export function macAudio(_root, local) {
       return json(200, { credential })
     }
     if (!paired) return error(401, 'Pair this installation with your Mac first.')
+    // Check wall time too, since a sleeping Mac may delay timer callbacks.
+    for (const held of waiting.values()) if (Date.now() >= held.until) clear(held)
     if (action === 'forget') {
+      for (const held of waiting.values()) if (held.owner === owner) clear(held)
       if (current?.owner === owner) clear(current)
       unlinkSync(file)
       return json(200, { removed: true })
     }
     if (action === 'open') {
-      // A fully acknowledged take is already durable on its owner device.
-      // A failed library update or an offline client can miss the final cancel.
-      if (current?.data && current.released && current.released === current.parts.length) clear(current)
-      if (current && (!current.failed || current.parts.some(Boolean)))
+      if (current && !current.failed)
         return error(409, 'The Mac is busy. Finish or cancel the current recording first.')
       if (current) clear(current)
+      // Bound the encrypted backlog without evicting an uncollected recording.
+      let bytes = 0
+      for (const held of waiting.values()) {
+        bytes += held.data?.length || 0
+        for (const section of held.parts) bytes += section?.length || 0
+      }
+      if (waiting.size >= 16 || bytes >= 1024 ** 3)
+        return error(
+          409,
+          'Mac memory reserved for pickup is full. Reopen the app on the original device to collect audio.',
+        )
       const job = await open(owner, body.language === 'b' ? 'b' : 'a')
       if (!job) return error(503, 'Could not start the private Kokoro worker.')
       return json(200, { id: job.id, publicKey: job.publicKey, checkpoints: true })
     }
-    const job = current
+    const job = current?.id === id ? current : waiting.get(id)
     if (!job || job.owner !== owner || id !== job.id)
       return error(404, 'Mac recording unavailable or expired. Prepare again.')
     if (action === 'cancel') {
@@ -210,6 +230,7 @@ export function macAudio(_root, local) {
     ) {
       for (let i = job.released || 0; i <= body.through; i++) job.parts[i] = undefined
       job.released = Math.max(job.released || 0, body.through + 1)
+      if (job.data && job.released === job.parts.length) clear(job)
       return json(200, { saved: true })
     }
     if (job.failed && action !== 'audio') return error(500, 'Kokoro could not finish this recording.')
@@ -227,7 +248,6 @@ export function macAudio(_root, local) {
       const data =
         body.part === undefined ? job.data : Number.isInteger(body.part) && job.parts[body.part]
       if (!data) return error(400, 'Invalid recording part.')
-      if (job.data || job.failed) expire(job, lifetime)
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Length': data.length,

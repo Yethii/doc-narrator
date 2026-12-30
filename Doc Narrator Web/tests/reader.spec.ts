@@ -209,6 +209,7 @@ test('on-device preparation runs with a pending wake request and shows sub-perce
   await ring.tap()
   const details = p.locator('.prep-details')
   await expect(details).toContainText(/Sentence (2[5-9]|[3-9]\d) of 151/, { timeout: 60000 })
+  await expect(details).toContainText('On this device · Keep app open')
   await expect(details).not.toContainText('· 0%')
   await p.screenshot({ path: info.outputPath('progress.png') })
   await button(p, 'Minimize audio progress').tap()

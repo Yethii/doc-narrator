@@ -27,6 +27,7 @@ export type Installed = { voice: boolean; assistant: boolean }
 export type Prep = {
   id: string
   remote: boolean
+  hint: string
   stage: string
   elapsed: number
   done: number
@@ -332,18 +333,21 @@ export function AudioOptions({
               )}
               {current && prep.remote ? (
                 <p>
-                  {prep.stage}. Keep this app open to save progress. Return within 10 minutes if the Mac
-                  finishes or stops.
+                  Reopen this app within 24 hours after the Mac finishes or stops. Uncollected audio
+                  stays encrypted in Mac memory until pickup or restart.
                 </p>
               ) : complete ? null : mac ? (
                 <div className="pack stack">
                   <strong>Kokoro 82M · BF16 on your Mac</strong>
                   <p>
-                    Keep this app open to save sections on this device. If you leave, return within 10
-                    minutes of completion or failure to collect remaining audio from Mac memory.
+                    Once you see “Mac started”, you can lock this device or switch apps. Reopen this app
+                    to save the audio automatically. Encrypted audio waits in Mac memory for up to 24
+                    hours after completion or until restart.
                   </p>
                   {current && (
-                    <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
+                    <p>
+                      Switching pauses preparation on this device. The Mac will start its own recording.
+                    </p>
                   )}
                   {prep && !current && <p>Finish or cancel the other recording first.</p>}
                   <select
@@ -512,8 +516,7 @@ export function AudioOptions({
           {current ? (
             <div className="stack">
               <p>
-                {prep.stage} · {prep.elapsed}s ·{' '}
-                {prep.remote ? 'Keep your Mac running.' : 'Keep this app open.'}
+                {prep.stage} · {prep.elapsed}s · {prep.hint}
               </p>
               <progress
                 value={prep.remote && prep.done >= 1 ? undefined : prep.done || undefined}

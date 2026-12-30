@@ -1,9 +1,27 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, webkit } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { PDFDocument } from 'pdf-lib'
 import { button, ready } from './steps'
+// WebKit's ephemeral profile loses Cache Storage entries when the last
+// client leaves the origin. Use a fresh persistent profile for a cold return.
+const pickupTest = test.extend({
+  page: async ({ browserName, baseURL, viewport, page }, use) => {
+    if (browserName !== 'webkit') return use(page)
+    const context = await webkit.launchPersistentContext('', {
+      baseURL,
+      viewport,
+      isMobile: true,
+      hasTouch: true,
+    })
+    try {
+      await use(await context.newPage())
+    } finally {
+      await context.close()
+    }
+  },
+})
 for (const interrupt of [false, true])
-  test(
+  pickupTest(
     interrupt
       ? 'Mac section survives job loss, reload and resume offline'
       : 'long paper uses encrypted parts and saves one offline recording',
@@ -121,6 +139,15 @@ for (const interrupt of [false, true])
           }
         })
       await button(p, 'Prepare on Mac').tap()
+      if (!interrupt && !quota && !failPublish) {
+        await button(p, 'Show audio progress').tap()
+        await expect(p.locator('.prep-details')).toContainText('Mac · You can lock the screen')
+        await expect(p.locator('.prep-details')).not.toContainText('Keep app open')
+        const reader = p.url()
+        await p.goto('about:blank')
+        await p.waitForTimeout(12000)
+        await p.goto(reader)
+      }
       if (quota) {
         await button(p, 'Show audio progress').tap()
         await expect(p.getByText(/Storage full.*Retrying/)).toBeVisible({ timeout: 90000 })

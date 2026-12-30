@@ -328,11 +328,19 @@ export default function App() {
         clearProgress()
       }
     }
+    let accepted = !!resume
     const report = (done: number, stage: string) => {
       if (!signal.aborted)
         setPrep({
           id: d.id,
           remote,
+          hint: !remote
+            ? 'On this device · Keep app open'
+            : done >= 1
+              ? 'Saving on this device'
+              : accepted
+                ? 'Mac · You can lock the screen'
+                : 'Connecting · Wait for Mac started',
           done,
           stage,
           elapsed: Math.floor((Date.now() - started) / 1000),
@@ -348,7 +356,7 @@ export default function App() {
         setPrep((p) => p && { ...p, elapsed: Math.floor((Date.now() - started) / 1000) })
     }, 1000)
     const stayAwake = () => {
-      if (document.hidden || (lock && !lock.released)) return
+      if (remote || document.hidden || (lock && !lock.released)) return
       void navigator.wakeLock
         ?.request('screen')
         .then((value) => {
@@ -363,9 +371,12 @@ export default function App() {
       // A job uses one immutable snapshot. An accepted Mac job already owns its text.
       const lines = resume ? [] : recordingLines(d, paper).map(pronunciationFor(readDictionary()))
       const track = remote
-        ? await onMac(d, lines, voice, paper, signal, report, resume, () =>
-            notify('Mac started. Keep this app open to save sections as they finish.'),
-          )
+        ? await onMac(d, lines, voice, paper, signal, report, resume, () => {
+            accepted = true
+            notify(
+              'Mac started. You can lock the screen. Reopen to collect audio within 24 hours of completion.',
+            )
+          })
         : await localRecording(d, lines, voice, paper, signal, report)
       if (signal.aborted) return
       report(1, 'Saving to this device')
@@ -505,7 +516,7 @@ export default function App() {
         )}
         <small>
           {!finishing && percent + '% · '}
-          {prep.elapsed}s · Keep app open
+          {prep.elapsed}s · {prep.hint}
         </small>
         <progress value={finishing ? undefined : prep.done || undefined} max={1} />
       </button>

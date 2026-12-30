@@ -1,5 +1,18 @@
 # Doc Narrator Web verification
 
+## 24-hour encrypted pickup · 44cba2b81321b3ee
+
+The isolated Mac test ran two real Kokoro jobs from separately paired clients. With simulated wall time the wrong client was denied, the owner decrypted a section at 23 hours, acknowledgment removed it and an unclaimed section fetched at 23 hours expired by 25 hours. The test advances the host clock in the test process only.
+
+Four browser checks passed. The page navigated away for 12 seconds after Mac acceptance, reopened, collected both encrypted sections and played the recording after an offline reload. Local preparation showed its own keep-open guidance. Mobile WebKit failed offline reload twice in a temporary browser context. The same failure reproduced without narration when Cache Storage entries disappeared on leaving the origin. A fresh persistent WebKit context retained its cache and passed the full test. Private browsing, physical screen lock and a real 24-hour wait remain unverified.
+
+```sh
+npm --ignore-scripts run build
+node tests/mac-pickup.mjs
+PORT=4283 node scripts/serve.mjs >/tmp/dn-profilehost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+TEST_URL=http://127.0.0.1:4283 npm test -- long-mac.spec.ts reader.spec.ts -g 'long paper|on-device preparation runs' --reporter=line --output=/tmp/dn-profileres >/tmp/dn-profiletest.log 2>&1
+```
+
 ## Finish saving offline · fdfa8eb4080e4f0c
 
 Four isolated Chromium and mobile WebKit tests passed with real Mac Kokoro. The test delayed the last download, checked that the ring did not say 100%, simulated a library transaction failure, disconnected the browser and finished saving through the Live voice control. Playback after offline reload reached the last cue. Partial resume and deletion also passed. The initial test used the wrong label for the Live control and exposed a busy host after a missed cleanup request. The corrected run passed with the host change. The hosted WebKit offline smoke check passed. Publication preserved the running broker, so the extra busy-job cleanup takes effect at its next restart. Physical iPad and recovery of any older uncollected job remain unverified.
