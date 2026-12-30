@@ -347,7 +347,7 @@ export default function App() {
         setPrep((p) => p && { ...p, elapsed: Math.floor((Date.now() - started) / 1000) })
     }, 1000)
     const stayAwake = () => {
-      if (remote || document.hidden || (lock && !lock.released)) return
+      if (document.hidden || (lock && !lock.released)) return
       void navigator.wakeLock
         ?.request('screen')
         .then((value) => {
@@ -363,7 +363,7 @@ export default function App() {
       const lines = resume ? [] : recordingLines(d, paper).map(pronunciationFor(readDictionary()))
       const track = remote
         ? await onMac(d, lines, voice, paper, signal, report, resume, () =>
-            notify('Mac started. You can lock your phone.'),
+            notify('Mac started. Keep this app open to save sections as they finish.'),
           )
         : await localRecording(d, lines, voice, paper, signal, report)
       if (signal.aborted) return
@@ -387,7 +387,7 @@ export default function App() {
       patch(d.id, changes, false)
       const saved = latest.current.find((x) => x.id === d.id)
       if (saved && player.get().id === d.id && changes.activeRecording === changes.recordings[0].id)
-        void player.select(saved, false, true, track)
+        void player.select(saved, false, true, 'blob' in track ? track : undefined)
       notify('Audio saved on this device. Available offline in Audio options.')
     } catch (e) {
       if (!signal.aborted) {

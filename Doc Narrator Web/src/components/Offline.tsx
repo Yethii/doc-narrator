@@ -18,6 +18,7 @@ import {
 import { bytesFor, removePack, install, message, type RecordInfo, type Pack } from '../data/store'
 import { player } from '../audio/player'
 import { Recordings, type SourceAction } from './Recordings'
+import { macDraft, discardMacDraft } from '../audio/macDraft'
 import { findMac, forgetMac, pairMac } from '../audio/mac'
 import { voices, localSpeakers } from '../audio/voice'
 import { Dialog, IconButton } from './Common'
@@ -227,6 +228,25 @@ export function AudioOptions({
   const [native, setNative] = useState(localStorage.getItem('systemVoice') || '')
   const [error, setError] = useState('')
   const current = prep?.id === doc.id
+  const [unfinished, setUnfinished] = useState<Awaited<ReturnType<typeof macDraft>>>()
+  const [confirmDrop, setConfirmDrop] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (!current)
+      void macDraft(doc.id)
+        .then((draft) => {
+          if (!live) return
+          setUnfinished(draft)
+          if (draft) {
+            setMacVoice(draft.voice)
+            setPaper(draft.paper)
+          }
+        })
+        .catch(() => setError('Could not check saved progress.'))
+    return () => {
+      live = false
+    }
+  }, [doc.id, current])
   useEffect(() => {
     const update = () => setSystem(localSpeakers())
     window.speechSynthesis?.addEventListener('voiceschanged', update)
@@ -254,6 +274,30 @@ export function AudioOptions({
           </button>
         </div>
       )}
+      {unfinished && !current && (
+        <div className="pack stack">
+          <strong>Unfinished Mac audio</strong>
+          <p>
+            Saved through sentence {unfinished.starts.length} of {doc.parts.length} on this device ·{' '}
+            {(unfinished.bytes / 1e6).toFixed(2)} MB. Resume with the same voice and reading settings.
+          </p>
+          <button
+            className="soft-btn"
+            onClick={async () => {
+              if (!confirmDrop) return setConfirmDrop(true)
+              try {
+                await discardMacDraft(doc.id, unfinished.id)
+                setUnfinished(undefined)
+                setConfirmDrop(false)
+              } catch {
+                setError('Could not remove unfinished audio.')
+              }
+            }}
+          >
+            {confirmDrop ? 'Confirm discard' : 'Discard unfinished audio'}
+          </button>
+        </div>
+      )}
       {listening ? (
         <Recordings doc={doc} installed={installed} source={source} models={models} system={system} />
       ) : (
@@ -267,13 +311,16 @@ export function AudioOptions({
                 </p>
               )}
               {current && prep.remote ? (
-                <p>{prep.stage}. Return here within 10 minutes of completion to save the MP3.</p>
+                <p>
+                  {prep.stage}. Keep this app open to save progress. Return within 10 minutes if the Mac
+                  finishes or stops.
+                </p>
               ) : mac ? (
                 <div className="pack stack">
                   <strong>Kokoro 82M · BF16 on your Mac</strong>
                   <p>
-                    Your Mac receives encrypted text. Return within 10 minutes of completion. The app
-                    saves a new MP3 on this device for offline playback. Existing recordings stay saved.
+                    Keep this app open to save sections on this device. If you leave, return within 10
+                    minutes of completion or failure to collect remaining audio from Mac memory.
                   </p>
                   {current && (
                     <p>Switching pauses phone preparation. The Mac will start its own recording.</p>
@@ -346,9 +393,11 @@ export function AudioOptions({
                       ? 'Pairing…'
                       : current
                         ? 'Switch to Mac'
-                        : hasAudio
-                          ? 'Create with Mac'
-                          : 'Prepare on Mac'}
+                        : unfinished
+                          ? 'Resume on Mac'
+                          : hasAudio
+                            ? 'Create with Mac'
+                            : 'Prepare on Mac'}
                   </button>
                 </div>
               ) : (

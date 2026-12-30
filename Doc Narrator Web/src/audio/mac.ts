@@ -1,6 +1,9 @@
 import nacl from 'tweetnacl'
-import { db, type RecordInfo, type Track } from '../data/store'
+import { db, type RecordInfo, type Track, type MacDraft } from '../data/store'
 
+import { macDraft, saveSection } from './macDraft'
+
+type Checkpoint = { id: string; hash: string; offset: number; base: number }
 const deviceKey = 'kokoro-pair-v1'
 const secretKey = (id: string) => 'kokoro-job/' + id
 function encode(data: Uint8Array) {
@@ -14,7 +17,14 @@ function decode(data: string) {
 
 const endpoint = '/api/narration'
 const key = 'macRecording'
-type Pending = { docId: string; id: string; voice: string; paper?: boolean; completed?: number }
+type Pending = {
+  docId: string
+  id: string
+  voice: string
+  paper?: boolean
+  completed?: number
+  checkpoint?: Checkpoint
+}
 const allowed =
   location.hostname === '127.0.0.1' ||
   (location.protocol === 'https:' && location.hostname.endsWith('.ts.net') && location.port === '9443')
@@ -88,9 +98,11 @@ export async function onMac(
   report: (fraction: number, stage: string) => void,
   resume?: Pending,
   accepted?: () => void,
-): Promise<Track> {
+): Promise<Track | MacDraft> {
   const database = await db
   let id = resume?.id || ''
+  let checkpoint = resume?.checkpoint
+  let draft = await macDraft(doc.id)
   if (!resume) {
     try {
       const chars = lines.reduce((n, t) => n + t.length, 0)
@@ -103,13 +115,44 @@ export async function onMac(
         throw new JobError(
           'A spoken sentence exceeds 1,000 characters. Check pronunciation replacements.',
         )
-      const encoded = new TextEncoder().encode(
-        JSON.stringify({ lines, voice, ...(multipart ? { multipart: true } : {}) }),
+      const hash = encode(
+        new Uint8Array(
+          await crypto.subtle.digest(
+            'SHA-256',
+            new TextEncoder().encode(JSON.stringify([lines, voice, paper])),
+          ),
+        ),
       )
-      if (encoded.length > 7999960) throw new JobError('Mac narration text exceeds 8 MB.')
-      report(0, 'Starting private Kokoro worker')
+      if (draft && draft.hash !== hash)
+        throw new JobError(
+          'Use the original voice, paper settings and pronunciations or discard the unfinished Mac audio first.',
+        )
+      if (draft?.starts.length === lines.length) return draft
+      const offset = draft?.starts.length || 0
+      const fraction = offset / lines.length
+      report(fraction, 'Starting private Kokoro worker')
       const opened = await (await request('', 'open', { language: voice[0] }, signal)).json()
       id = opened.id
+      if (opened.checkpoints && (multipart || lines.length >= 20 || chars >= 1000 || draft))
+        checkpoint = {
+          id: draft?.id || doc.id + '/' + crypto.randomUUID(),
+          hash,
+          offset,
+          base: draft?.parts || 0,
+        }
+      if (draft && !checkpoint) throw new JobError('Update the Mac host to resume this recording.')
+      const encoded = new TextEncoder().encode(
+        JSON.stringify({
+          lines: lines.slice(offset),
+          voice,
+          ...(checkpoint
+            ? { multipart: true, checkpoints: true }
+            : multipart
+              ? { multipart: true }
+              : {}),
+        }),
+      )
+      if (encoded.length > 7999960) throw new JobError('Mac narration text exceeds 8 MB.')
       const pair = nacl.box.keyPair(),
         nonce = nacl.randomBytes(nacl.box.nonceLength)
       const encrypted = nacl.box(encoded, nonce, decode(opened.publicKey), pair.secretKey)
@@ -122,10 +165,10 @@ export async function onMac(
         JSON.stringify({ secret: encode(pair.secretKey), peer: opened.publicKey }),
         secretKey(id),
       )
-      report(0, 'Sending encrypted text')
+      report(fraction, 'Sending encrypted text')
       await request(id, 'start', { box: encode(payload) }, signal)
       signal.throwIfAborted()
-      localStorage.setItem(key, JSON.stringify({ id, voice, paper, docId: doc.id }))
+      localStorage.setItem(key, JSON.stringify({ id, voice, paper, checkpoint, docId: doc.id }))
     } catch (e) {
       if (id) clearMac(id)
       if (e instanceof JobError) throw e
@@ -133,19 +176,94 @@ export async function onMac(
     }
   }
   if (!resume) accepted?.()
-  let high = resume?.completed || 0
+  if (checkpoint) {
+    draft ??= {
+      id: checkpoint.id,
+      hash: checkpoint.hash,
+      voice,
+      paper,
+      parts: 0,
+      starts: [],
+      bytes: 0,
+      duration: 0,
+    }
+    if (draft.id !== checkpoint.id || draft.parts < checkpoint.base) {
+      clearMac(id)
+      throw new JobError('The unfinished recording was removed.')
+    }
+  }
+  const offset = checkpoint?.offset || 0
+  let high = Math.max(resume?.completed || 0, offset)
+  let acknowledged = 0
   let fraction = high / doc.parts.length
   report(fraction, 'Mac · Processing in background')
   while (!signal.aborted) {
     try {
-      const { completed, ready } = await (await request(id, 'status', {}, signal)).json()
+      if (checkpoint && draft?.starts.length === doc.parts.length) return draft
+      const {
+        completed: generated,
+        ready,
+        available,
+        failed,
+      } = await (await request(id, 'status', checkpoint ? { checkpoints: true } : {}, signal)).json()
+      const completed = generated + offset
       signal.throwIfAborted()
       if (completed > high) {
         high = completed
-        localStorage.setItem(key, JSON.stringify({ id, voice, paper, docId: doc.id, completed: high }))
+        localStorage.setItem(
+          key,
+          JSON.stringify({ id, voice, paper, checkpoint, docId: doc.id, completed: high }),
+        )
       }
       fraction = Math.min(1, high / doc.parts.length)
-      if (ready) {
+      if (checkpoint && draft) {
+        const local = await database.get('meta', secretKey(id))
+        if (!local) throw new JobError('The recording key is missing.')
+        const { secret, peer } = JSON.parse(local)
+        let part = draft.parts - checkpoint.base
+        while (part < available) {
+          const data = new Uint8Array(await (await request(id, 'audio', { part }, signal)).arrayBuffer())
+          const plain = nacl.box.open(
+            data.subarray(24),
+            data.subarray(0, 24),
+            decode(peer),
+            decode(secret),
+          )
+          if (!plain) throw new JobError('Could not verify the Mac section.')
+          // Retry the same decrypted section locally. Do not acknowledge it or
+          // extend the host's pickup window by downloading it repeatedly.
+          for (;;) {
+            signal.throwIfAborted()
+            try {
+              draft = await saveSection(doc.id, draft, part, plain, doc.parts.length, signal)
+              break
+            } catch (error) {
+              if (
+                !(error instanceof DOMException) ||
+                !['QuotaExceededError', 'AbortError', 'UnknownError'].includes(error.name)
+              )
+                throw new JobError('Could not save the next section on this device.')
+              report(
+                fraction,
+                error.name === 'QuotaExceededError'
+                  ? 'Storage full · Free space on this device · Retrying'
+                  : 'Device save interrupted · Retrying',
+              )
+              await new Promise((resolve) => setTimeout(resolve, 5000))
+            }
+          }
+          part++
+          report(fraction, 'Saved through sentence ' + draft.starts.length + ' on this device')
+          await request(id, 'ack', { through: part - 1 }, signal)
+          acknowledged = part
+        }
+        if (part > acknowledged) {
+          await request(id, 'ack', { through: part - 1 }, signal)
+          acknowledged = part
+        }
+        if (draft.starts.length === doc.parts.length) return draft
+        if (failed || ready) throw new JobError('Mac stopped before the end.')
+      } else if (ready) {
         report(1, 'Saving encrypted Mac recording')
         const sealed = new Uint8Array(await (await request(id, 'audio', {}, signal)).arrayBuffer())
         const local = await database.get('meta', secretKey(id))
@@ -204,11 +322,24 @@ export async function onMac(
       }
       report(
         fraction,
-        high ? 'Mac · ' + high + ' of ' + doc.parts.length + ' sentences' : 'Mac · Loading Kokoro 82M',
+        high
+          ? 'Mac · ' +
+              high +
+              ' of ' +
+              doc.parts.length +
+              ' sentences' +
+              (draft?.parts ? ' · ' + draft.starts.length + ' saved' : '')
+          : 'Mac · Loading Kokoro 82M',
       )
     } catch (e) {
       if (e instanceof JobError) {
         clearMac(id)
+        if (draft?.parts) {
+          if (draft.starts.length === doc.parts.length) return draft
+          throw new JobError(
+            e.message + ' Saved through sentence ' + draft.starts.length + '. Resume in Process on Mac.',
+          )
+        }
         throw e
       }
       report(fraction, 'Waiting for Mac · Check connection')

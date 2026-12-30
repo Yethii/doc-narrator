@@ -1,6 +1,8 @@
 # Doc Narrator Web RC1.1
 
-Build `7686ca4bbc0d81b2` retains the opaque toolbar and restores the original PDF reading area. Check **Settings → Doc Narrator RC1.1 · 7686ca4b**. Verify toolbar clarity in both orientations.
+Build `cc4fadde6be16a43` adds resumable Mac audio. Keep the same installed app open for continuous saves. In **Process on Mac**, compare the saved count with the generated count. After an interruption choose **Resume on Mac**. Check a complete book and locked-screen pickup on real hardware before promoting this candidate.
+
+Earlier build `7686ca4bbc0d81b2` retains the opaque toolbar and restores the original PDF reading area. Verify toolbar clarity in both orientations.
 
 Earlier build `bf2118d140d35a22` added long-book Mac preparation to RC1. Verify a full book on your own device before promotion. The earlier RC1 identifiers below describe the initial bundle.
 

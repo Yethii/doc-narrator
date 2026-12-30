@@ -59,6 +59,17 @@ export type RecordInfo = {
   duration?: number
   offset?: number
 }
+export const macDraftKey = (id: string) => 'mac-draft/' + id
+export type MacDraft = {
+  id: string
+  hash: string
+  voice: string
+  paper: boolean
+  parts: number
+  bytes: number
+  duration: number
+  starts: number[]
+}
 export type Track = {
   parts?: number
   sections?: ArrayBuffer[]
@@ -329,6 +340,7 @@ export async function dropDoc(id: string) {
     await tx.objectStore('chunks').delete(draftRange())
   }
   await Promise.all([
+    tx.objectStore('meta').delete(macDraftKey(id)),
     tx.objectStore('chunks').delete(audioRange(id)),
     tx.objectStore('docs').delete(id),
     tx.objectStore('tracks').delete(id),
@@ -369,25 +381,31 @@ function audioState(recordings: Recording[], selected?: string) {
 
 export async function addTrack(
   id: string,
-  track: Track,
+  track: Track | MacDraft,
   remote: boolean,
   paper: boolean | undefined,
   signal: AbortSignal,
   select: () => boolean,
 ) {
   // WebKit may reject Blob values. Store bounded buffers atomically with the track.
-  const sections = track.sections
-  const data = sections ? new ArrayBuffer(0) : await track.blob.arrayBuffer()
+  const sections = 'blob' in track ? track.sections : undefined
+  const data = sections || !('blob' in track) ? new ArrayBuffer(0) : await track.blob.arrayBuffer()
   const database = await db
   signal.throwIfAborted()
   const tx = database.transaction(['docs', 'tracks', 'meta', 'chunks'], 'readwrite')
   const docs = tx.objectStore('docs')
   const doc = await docs.get(id)
   if (!doc) throw Error('The document was removed.')
+  if ('id' in track) {
+    const raw = await tx.objectStore('meta').get(macDraftKey(id))
+    if (!raw || JSON.parse(raw).id !== track.id || track.starts.length !== doc.parts.length)
+      throw Error('Recording changed.')
+    await tx.objectStore('meta').delete(macDraftKey(id))
+  }
   const item: Recording = {
-    id: id + '/' + crypto.randomUUID(),
+    id: 'id' in track ? track.id : id + '/' + crypto.randomUUID(),
     voice: track.voice,
-    bytes: track.blob.size,
+    bytes: 'id' in track ? track.bytes : track.blob.size,
     duration: track.duration,
     created: Date.now(),
     origin: remote ? 'Mac' : 'This device',
@@ -399,18 +417,16 @@ export async function addTrack(
     changes.activeRecording === doc.activeRecording ? changes : { ...changes, offset: undefined }
   // Publish the new bytes, list and selection together. Keep prior recordings on quota failure.
   const writes: Promise<unknown>[] = [
-    tx
-      .objectStore('tracks')
-      .add(
-        {
-          starts: track.starts,
-          duration: track.duration,
-          voice: track.voice,
-          data,
-          parts: sections?.length,
-        },
-        item.id,
-      ),
+    tx.objectStore('tracks').add(
+      {
+        starts: track.starts,
+        duration: track.duration,
+        voice: track.voice,
+        data,
+        parts: 'id' in track ? track.parts : sections?.length,
+      },
+      item.id,
+    ),
     ...(sections || []).map((bytes, index) =>
       tx.objectStore('chunks').add(bytes, 'mac-audio/' + item.id + '/' + index),
     ),
@@ -421,7 +437,7 @@ export async function addTrack(
     writes.push(tx.objectStore('meta').delete(draftKey), tx.objectStore('chunks').delete(draftRange()))
   }
   await Promise.all(writes)
-  delete track.sections
+  if ('blob' in track) delete track.sections
   return patch
 }
 

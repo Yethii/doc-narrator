@@ -37,11 +37,19 @@ def synthesize(request, model, progress, box):
             or any(not isinstance(s, str) or len(s) > 1000 for s in lines)
             or sum(map(len, lines)) > (2000000 if multipart else 450000)):
         raise ValueError()
-    encoder = lameenc.Encoder()
-    encoder.set_in_sample_rate(RATE)
-    encoder.set_channels(1)
-    encoder.set_bit_rate(80)
-    encoder.set_quality(3)
+
+    def new_encoder():
+        encoder = lameenc.Encoder()
+        encoder.set_in_sample_rate(RATE)
+        encoder.set_channels(1)
+        encoder.set_bit_rate(80)
+        encoder.set_quality(3)
+        return encoder
+
+    checkpoints = multipart and request.get("checkpoints") is True
+    last = max((i for i, line in enumerate(lines) if line), default=-1)
+    encoder = new_encoder()
+    spoken_count = 0
     audio = bytearray()
     starts, samples = [], 0
     parts = total = 0
@@ -53,9 +61,15 @@ def synthesize(request, model, progress, box):
         total += len(audio)
         if total > 1024 * 1024 * 1024:
             raise ValueError()
-        # Bind the part number inside the authenticated payload. The MP3
-        # encoder stays open across transfers, so boundaries add no silence.
-        sealed = box.encrypt(struct.pack(">I", parts) + audio)
+        # Authenticate the section number in both protocol versions.
+        if checkpoints:
+            # A fresh encoder makes the next section independent after a restart.
+            # Include MP3 frame padding in the timeline (80 kbit/s CBR).
+            meta = json.dumps(dict(index=parts, starts=starts, duration=len(audio) / 10000,
+                                   voice=voice), separators=(",", ":")).encode()
+            sealed = box.encrypt(struct.pack(">I", len(meta)) + meta + audio)
+        else:
+            sealed = box.encrypt(struct.pack(">I", parts) + audio)
         progress.write(struct.pack(">II", 0xfffffffe, len(sealed)))
         progress.write(sealed)
         audio.clear()
@@ -65,6 +79,7 @@ def synthesize(request, model, progress, box):
     for i, line in enumerate(lines):
         starts.append(samples / RATE)
         if line:
+            spoken_count += 1
             spoken = False
             for result in model.generate(text=line, voice=voice, speed=1.0, lang_code=voice[0]):
                 pcm = np.asarray(result.audio, dtype=np.float32).reshape(-1)
@@ -85,10 +100,19 @@ def synthesize(request, model, progress, box):
                 raise ValueError()
             if mx.get_cache_memory() > 256 * 1024 * 1024:
                 mx.clear_cache()
-        if multipart and (len(audio) >= 4 * 1024 * 1024 or (i + 1) % 2000 == 0):
+        if checkpoints:
+            if samples and (i == len(lines) - 1 or
+                            (i < last and (spoken_count >= 20 or samples >= 60 * RATE or len(starts) >= 2000))):
+                audio.extend(encoder.flush())
+                flush_part()
+                encoder = new_encoder()
+                starts, samples, spoken_count = [], 0, 0
+        elif multipart and (len(audio) >= 4 * 1024 * 1024 or (i + 1) % 2000 == 0):
             flush_part()
         if line or i == len(lines) - 1 or i % 100 == 0:
             progress.write(struct.pack(">I", i + 1))
+    if checkpoints and parts:
+        return json.dumps(dict(parts=parts, voice=voice)).encode()
     if not samples:
         raise ValueError()
     audio.extend(encoder.flush())

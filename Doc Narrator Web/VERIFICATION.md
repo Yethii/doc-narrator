@@ -1,5 +1,29 @@
 # Doc Narrator Web verification
 
+## Resumable Mac audio · cc4fadde6be16a43
+
+Production build passed. Ten checks passed across Chromium and mobile WebKit on a dedicated loopback host with real sandboxed MLX Kokoro. Two additional quota retry checks passed. The tests use synthetic inputs.
+
+- On a 15,002-position PDF with two spoken passages, the test cancels the server job after its first save acknowledgment. The device retains 2,000 cues, resumes after reload, plays the combined recording offline through the last cue and deletes both sections.
+- On a 200-page PDF with 583,200 extracted characters, the test reloads during synthesis, stops the isolated worker before the first audio download and verifies retrieval after the crash. The draft survives reload and can be discarded. The worker test requires the PID of the dedicated port 4283 listener.
+- A simulated IndexedDB quota exception on the first audio write triggers a local retry and offline playback without a duplicate section download. This does not measure actual storage capacity.
+- Short DOCX, pronunciation, pairing, voice switching, offline playback and MP3 export regressions passed. The forced job removal returns expected HTTP 404s. Offline tests log disconnected network requests.
+
+Run each block in a separate shell in the web directory.
+
+```sh
+npm --ignore-scripts run build >/tmp/dn-finalcpbuild.log 2>&1
+PORT=4283 node scripts/serve.mjs >/tmp/dn-finalcphost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+DN_TEST_HOST_PID=$host TEST_URL=http://127.0.0.1:4283 npm test -- long-mac.spec.ts mac-parent.spec.ts reader.spec.ts -g 'Mac section|long paper|200 page|Mac Kokoro|Mac job' --reporter=line --output=/tmp/dn-finalcpresults >/tmp/dn-finalcptest.log 2>&1; result=$?; tail -18 /tmp/dn-finalcptest.log; exit $result
+```
+
+```sh
+PORT=4283 node scripts/serve.mjs >/tmp/dn-quotacphost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+DN_TEST_QUOTA=1 TEST_URL=http://127.0.0.1:4283 npm test -- long-mac.spec.ts -g 'long paper' --reporter=line --output=/tmp/dn-quotacpresults >/tmp/dn-quotacptest.log 2>&1; result=$?; tail -18 /tmp/dn-quotacptest.log; exit $result
+```
+
+Physical iPad and iPhone, locked-screen transfer, a full 200-page render, the ten-minute expiry interval and the original failure remain unverified. Drafts require the updated host and app. This is a release candidate.
+
 ## Compact tablet toolbar · 7686ca4bbc0d81b2
 
 Six local checks and one hosted WebKit check passed. The PDF viewport matched the original toolbar layout at 834 × 1194 and 1194 × 834. Toolbar captures matched before and after scrolling. The tablet uses its system safe area without an extra minimum inset. Physical iPad clarity remains unverified.

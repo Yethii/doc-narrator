@@ -28,7 +28,12 @@ export function macAudio(_root, local) {
   }
   function expire(job, ms) {
     clearTimeout(job.timer)
-    job.timer = setTimeout(() => clear(job), ms)
+    job.timer = setTimeout(() => {
+      // A stalled worker can still have completed, uncollected sections.
+      // Let its close handler start the pickup window.
+      if (job.child && job.submitted && job.parts.some(Boolean)) job.child.kill('SIGKILL')
+      else clear(job)
+    }, ms)
     job.timer.unref()
   }
   // The web host handles opaque bytes. The per-job secret never leaves the
@@ -72,7 +77,7 @@ export function macAudio(_root, local) {
             if (buffer.length < 8) return
             const length = buffer.readUInt32BE(4)
             total += length
-            if (length <= 44 || length > 16000000 || total > 1074000000 || job.parts.length >= 512)
+            if (length <= 44 || length > 16000000 || total > 1074000000 || job.parts.length >= 8192)
               return child.kill()
             part = Buffer.alloc(length)
             buffer = buffer.subarray(8)
@@ -103,7 +108,7 @@ export function macAudio(_root, local) {
         expire(job, lifetime)
       } else {
         job.failed = true
-        expire(job, 30000)
+        expire(job, job.parts.some(Boolean) ? lifetime : 30000)
       }
       job.ready(false)
     })
@@ -173,12 +178,12 @@ export function macAudio(_root, local) {
       return json(200, { removed: true })
     }
     if (action === 'open') {
-      if (current && !current.failed)
+      if (current && (!current.failed || current.parts.some(Boolean)))
         return error(409, 'The Mac is busy. Finish or cancel the current recording first.')
       if (current) clear(current)
       const job = await open(owner, body.language === 'b' ? 'b' : 'a')
       if (!job) return error(503, 'Could not start the private Kokoro worker.')
-      return json(200, { id: job.id, publicKey: job.publicKey })
+      return json(200, { id: job.id, publicKey: job.publicKey, checkpoints: true })
     }
     const job = current
     if (!job || job.owner !== owner || id !== job.id)
@@ -187,7 +192,24 @@ export function macAudio(_root, local) {
       clear(job)
       return json(200, { removed: true })
     }
-    if (job.failed) return error(500, 'Kokoro could not finish this recording.')
+    if (action === 'status' && body.checkpoints === true)
+      return json(200, {
+        completed: job.completed,
+        ready: !!job.data,
+        failed: job.failed,
+        available: job.parts.length,
+      })
+    if (
+      action === 'ack' &&
+      Number.isInteger(body.through) &&
+      body.through >= 0 &&
+      body.through < job.parts.length
+    ) {
+      for (let i = job.released || 0; i <= body.through; i++) job.parts[i] = undefined
+      job.released = Math.max(job.released || 0, body.through + 1)
+      return json(200, { saved: true })
+    }
+    if (job.failed && action !== 'audio') return error(500, 'Kokoro could not finish this recording.')
     if (action === 'start') {
       if (job.submitted || typeof body.box !== 'string') return error(400, 'Invalid recording request.')
       const sealed = Buffer.from(body.box, 'base64')
@@ -198,11 +220,11 @@ export function macAudio(_root, local) {
       return json(202, { accepted: true })
     }
     if (action === 'status') return json(200, { completed: job.completed, ready: !!job.data })
-    if (action === 'audio' && job.data) {
+    if (action === 'audio' && (job.data || Number.isInteger(body.part))) {
       const data =
         body.part === undefined ? job.data : Number.isInteger(body.part) && job.parts[body.part]
       if (!data) return error(400, 'Invalid recording part.')
-      expire(job, lifetime)
+      if (job.data || job.failed) expire(job, lifetime)
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Length': data.length,
