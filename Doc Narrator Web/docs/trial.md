@@ -1,6 +1,6 @@
 # Doc Narrator Web RC1.1
 
-Build `32bf2bff2f5f25bb` adds an opaque reader toolbar and tablet top clearance. Check **Settings → Doc Narrator RC1.1 · 32bf2bff** and verify toolbar clarity in both orientations.
+Build `7686ca4bbc0d81b2` retains the opaque toolbar and restores the original PDF reading area. Check **Settings → Doc Narrator RC1.1 · 7686ca4b**. Verify toolbar clarity in both orientations.
 
 Earlier build `bf2118d140d35a22` added long-book Mac preparation to RC1. Verify a full book on your own device before promotion. The earlier RC1 identifiers below describe the initial bundle.
 

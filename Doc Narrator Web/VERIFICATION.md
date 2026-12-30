@@ -1,5 +1,17 @@
 # Doc Narrator Web verification
 
+## Compact tablet toolbar · 7686ca4bbc0d81b2
+
+Six local checks and one hosted WebKit check passed. The PDF viewport matched the original toolbar layout at 834 × 1194 and 1194 × 834. Toolbar captures matched before and after scrolling. The tablet uses its system safe area without an extra minimum inset. Physical iPad clarity remains unverified.
+
+```sh
+npm --ignore-scripts run build
+PORT=4288 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4288 npm test -- tablet-toolbar.spec.ts audit.spec.ts reader.spec.ts -g 'tablet reader|small phone|dark theme' --workers=2 --reporter=line --output=/tmp/dn-compact-tests
+/usr/bin/python3 scripts/background.py publish
+TEST_URL="$NARRATOR_ORIGIN" npm test -- tablet-toolbar.spec.ts --project=webkit --reporter=line --output=/tmp/dn-compact-hosted
+```
+
 ## RC1.1 tablet toolbar · 32bf2bff2f5f25bb
 
 Six local checks passed in Chromium and mobile WebKit. The deployed manifest matched the build, and the hosted WebKit check passed. Toolbar captures matched byte for byte before and after scrolling an eight-page PDF at 834 × 1194 and 1194 × 834 with 2× scaling. The test also switched to Light and entered and exited listening mode. Desktop WebKit cannot verify the physical iPad status bar or reproduce its system overlay. This remains a trial.

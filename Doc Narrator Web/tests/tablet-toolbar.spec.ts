@@ -32,7 +32,14 @@ test('tablet reader toolbar stays opaque and unchanged above scrolling pages', a
     await expect(bar).toHaveCSS('background-color', 'rgb(0, 0, 0)')
     await expect(bar).toHaveCSS('filter', 'none')
     await expect(bar).toHaveCSS('backdrop-filter', 'none')
-    expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(24)
+    // Tablet emulation has no system inset. Preserve the original PDF viewport.
+    expect((await bar.boundingBox())!.y).toBe(0)
+    const viewport = await pages.boundingBox()
+    const original = await p.addStyleTag({
+      content: '.reader-nav { position: static; z-index: auto; flex: initial; background: transparent }',
+    })
+    expect(await pages.boundingBox()).toEqual(viewport)
+    await original.evaluate((el) => el.remove())
     await expect(button(p, 'Listening mode')).toBeInViewport()
     const before = await bar.screenshot({ path: info.outputPath('toolbar-' + width + '.png') })
     await pages.evaluate((el) => {

@@ -1289,12 +1289,6 @@ progress::-webkit-progress-value {
   padding: 12px max(18px, 3.5vw);
   gap: 20px;
 }
-/* Tablet web apps can report a zero top inset under the system edge effect. */
-@media (any-pointer: coarse) and (min-width: 700px) and (min-height: 600px) {
-  .reader {
-    padding-top: max(24px, env(safe-area-inset-top));
-  }
-}
 .reader-nav .controls {
   gap: 6px;
 }
