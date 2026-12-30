@@ -59,11 +59,18 @@ export type RecordInfo = {
   duration?: number
   offset?: number
 }
-export type Track = { blob: Blob; starts: number[]; duration: number; voice: string }
+export type Track = {
+  parts?: number
+  sections?: ArrayBuffer[]
+  blob: Blob
+  starts: number[]
+  duration: number
+  voice: string
+}
 export interface LibraryDB extends DBSchema {
   docs: { key: string; value: RecordInfo }
   originals: { key: string; value: { data: ArrayBuffer; type: string } }
-  tracks: { key: string; value: Omit<Track, 'blob'> & { data: ArrayBuffer } }
+  tracks: { key: string; value: Omit<Track, 'blob' | 'sections'> & { data: ArrayBuffer } }
   packs: { key: string; value: Record<string, number> }
   chunks: { key: string; value: ArrayBuffer }
   meta: { key: string; value: string }
@@ -308,6 +315,10 @@ export async function saveImports(items: Imported[]) {
   tx.commit?.()
   await Promise.all(writes)
 }
+function audioRange(key: string) {
+  const prefix = 'mac-audio/' + key + '/'
+  return IDBKeyRange.bound(prefix, prefix + '\uffff')
+}
 export const draftKey = 'localRecording-v1'
 export const draftRange = () => IDBKeyRange.bound(draftKey + '/', draftKey + '/\uffff')
 export async function dropDoc(id: string) {
@@ -318,6 +329,7 @@ export async function dropDoc(id: string) {
     await tx.objectStore('chunks').delete(draftRange())
   }
   await Promise.all([
+    tx.objectStore('chunks').delete(audioRange(id)),
     tx.objectStore('docs').delete(id),
     tx.objectStore('tracks').delete(id),
     tx.objectStore('tracks').delete(IDBKeyRange.bound(id + '/', id + '/\uffff')),
@@ -363,7 +375,9 @@ export async function addTrack(
   signal: AbortSignal,
   select: () => boolean,
 ) {
-  const data = await track.blob.arrayBuffer()
+  // WebKit may reject Blob values. Store bounded buffers atomically with the track.
+  const sections = track.sections
+  const data = sections ? new ArrayBuffer(0) : await track.blob.arrayBuffer()
   const database = await db
   signal.throwIfAborted()
   const tx = database.transaction(['docs', 'tracks', 'meta', 'chunks'], 'readwrite')
@@ -373,7 +387,7 @@ export async function addTrack(
   const item: Recording = {
     id: id + '/' + crypto.randomUUID(),
     voice: track.voice,
-    bytes: data.byteLength,
+    bytes: track.blob.size,
     duration: track.duration,
     created: Date.now(),
     origin: remote ? 'Mac' : 'This device',
@@ -387,7 +401,19 @@ export async function addTrack(
   const writes: Promise<unknown>[] = [
     tx
       .objectStore('tracks')
-      .add({ starts: track.starts, duration: track.duration, voice: track.voice, data }, item.id),
+      .add(
+        {
+          starts: track.starts,
+          duration: track.duration,
+          voice: track.voice,
+          data,
+          parts: sections?.length,
+        },
+        item.id,
+      ),
+    ...(sections || []).map((bytes, index) =>
+      tx.objectStore('chunks').add(bytes, 'mac-audio/' + item.id + '/' + index),
+    ),
     docs.put({ ...doc, ...patch }, id),
     tx.done,
   ]
@@ -395,11 +421,12 @@ export async function addTrack(
     writes.push(tx.objectStore('meta').delete(draftKey), tx.objectStore('chunks').delete(draftRange()))
   }
   await Promise.all(writes)
+  delete track.sections
   return patch
 }
 
 export async function changeTrack(id: string, key: string | undefined, remove = false) {
-  const tx = (await db).transaction(['docs', 'tracks'], 'readwrite')
+  const tx = (await db).transaction(['docs', 'tracks', 'chunks'], 'readwrite')
   const docs = tx.objectStore('docs')
   const doc = await docs.get(id)
   if (!doc) throw Error('The document was removed.')
@@ -414,6 +441,7 @@ export async function changeTrack(id: string, key: string | undefined, remove = 
   }
   await Promise.all([
     remove && key && tx.objectStore('tracks').delete(key),
+    remove && key && tx.objectStore('chunks').delete(audioRange(key)),
     docs.put({ ...doc, ...patch }, id),
     tx.done,
   ])

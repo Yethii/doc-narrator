@@ -1,4 +1,6 @@
-# Doc Narrator Web RC1
+# Doc Narrator Web RC1.1
+
+Build `bf2118d140d35a22` adds long-book Mac preparation to RC1. Check **Settings → Doc Narrator RC1.1 · bf2118d1**. Verify a full book on your own device before promotion. The earlier RC1 identifiers below describe the initial bundle.
 
 **Testing required before stable release.** The six changes below ship together in candidate `c0207d489ed080ea`. The installed app checks for a release and asks for approval. Choose **Later** to keep the current version. The older app displays its usual update prompt. After accepting, check **Settings** for **Doc Narrator RC1 · c0207d48**.
 

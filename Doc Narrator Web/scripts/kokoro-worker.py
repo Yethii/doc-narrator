@@ -25,16 +25,17 @@ RATE = 24000
 MAX_BYTES = 125_000_000
 
 
-def synthesize(request, model, progress):
+def synthesize(request, model, progress, box):
     import lameenc
     import numpy as np
     import mlx.core as mx
 
+    multipart = request.get("multipart") is True
     lines, voice = request["lines"], request["voice"]
     if (voice not in VOICES or voice[0] != sys.argv[1] or not isinstance(lines, list)
-            or not 1 <= len(lines) <= 15000
+            or not 1 <= len(lines) <= (100000 if multipart else 15000)
             or any(not isinstance(s, str) or len(s) > 1000 for s in lines)
-            or sum(map(len, lines)) > 450000):
+            or sum(map(len, lines)) > (2000000 if multipart else 450000)):
         raise ValueError()
     encoder = lameenc.Encoder()
     encoder.set_in_sample_rate(RATE)
@@ -43,6 +44,23 @@ def synthesize(request, model, progress):
     encoder.set_quality(3)
     audio = bytearray()
     starts, samples = [], 0
+    parts = total = 0
+
+    def flush_part():
+        nonlocal parts, total
+        if not audio:
+            return
+        total += len(audio)
+        if total > 1024 * 1024 * 1024:
+            raise ValueError()
+        # Bind the part number inside the authenticated payload. The MP3
+        # encoder stays open across transfers, so boundaries add no silence.
+        sealed = box.encrypt(struct.pack(">I", parts) + audio)
+        progress.write(struct.pack(">II", 0xfffffffe, len(sealed)))
+        progress.write(sealed)
+        audio.clear()
+        parts += 1
+
     gap = np.zeros(2400, dtype="<i2").tobytes()
     for i, line in enumerate(lines):
         starts.append(samples / RATE)
@@ -67,11 +85,16 @@ def synthesize(request, model, progress):
                 raise ValueError()
             if mx.get_cache_memory() > 256 * 1024 * 1024:
                 mx.clear_cache()
-        progress.write(struct.pack(">I", i + 1))
+        if multipart and (len(audio) >= 4 * 1024 * 1024 or (i + 1) % 2000 == 0):
+            flush_part()
+        if line or i == len(lines) - 1 or i % 100 == 0:
+            progress.write(struct.pack(">I", i + 1))
     if not samples:
         raise ValueError()
     audio.extend(encoder.flush())
-    meta = json.dumps(dict(starts=starts, duration=samples / RATE, voice=voice),
+    if multipart:
+        flush_part()
+    meta = json.dumps(dict(starts=starts, duration=samples / RATE, voice=voice, parts=parts),
                       separators=(",", ":")).encode()
     return struct.pack(">I", len(meta)) + meta + audio
 
@@ -83,8 +106,8 @@ def main():
         channel.write(bytes(secret.public_key))
         peer = sys.stdin.buffer.read(32)
         box = Box(secret, PublicKey(peer))
-        encrypted = sys.stdin.buffer.read(2_000_001)
-        if len(encrypted) > 2_000_000:
+        encrypted = sys.stdin.buffer.read(8_000_001)
+        if len(encrypted) > 8_000_000:
             raise ValueError()
 
         import mlx.core as mx
@@ -98,7 +121,7 @@ def main():
             if model._get_pipeline(sys.argv[1]).g2p.fallback is None:
                 raise RuntimeError()
             tempfile.tempdir = os.path.join(os.environ["TMPDIR"], "disabled")
-            recording = synthesize(json.loads(box.decrypt(encrypted)), model, channel)
+            recording = synthesize(json.loads(box.decrypt(encrypted)), model, channel, box)
         finally:
             model = None
             gc.collect()

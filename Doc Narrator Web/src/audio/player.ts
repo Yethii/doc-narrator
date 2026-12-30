@@ -21,6 +21,16 @@ export async function trackFor(doc: RecordInfo, key = doc.activeRecording): Prom
   const saved = await (await db).get('tracks', key)
   if (saved) {
     const { data, ...meta } = saved
+    if (saved.parts) {
+      const pieces: Blob[] = []
+      const dbInstance = await db
+      for (let i = 0; i < saved.parts; i++) {
+        const bytes = await dbInstance.get('chunks', 'mac-audio/' + key + '/' + i)
+        if (!bytes) throw Error('Recording section missing.')
+        pieces.push(new Blob([bytes]))
+      }
+      return { ...meta, blob: new Blob(pieces, { type: 'audio/mpeg' }) }
+    }
     return data
       ? { ...meta, blob: new Blob([data], { type: 'audio/mpeg' }) }
       : (saved as unknown as Track)

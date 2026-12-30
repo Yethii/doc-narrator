@@ -1,6 +1,6 @@
 # Doc Narrator Web
 
-**Release candidate 1 · testing required.** This bundle combines the library redesign, navigation, listening mode, EPUB, pronunciations and timed exports. The working fallback is tagged `fallback-web-d4ec4e75`. See [trial notes](docs/trial.md).
+**Release candidate 1.1 · testing required.** Long Mac recordings now transfer in encrypted sections. This bundle combines the library redesign, navigation, listening mode, EPUB, pronunciations and timed exports. The working fallback is tagged `fallback-web-d4ec4e75`. See [trial notes](docs/trial.md).
 
 Doc Narrator is an installable document reader with offline speech, local document search and optional question answering. The web project lives alongside the native app in this repository. It does not require Xcode, Apple code signing, an App Store account or a cloud inference service.
 
@@ -79,7 +79,9 @@ Pairing survives Mac service restarts. Safari, a Home Screen installation, and a
 
 For phone jobs, the phone encrypts the text and voice for a fresh worker before sending. The Mac web server brokers the worker's public key and passes encrypted requests and results. It sees the language group, progress counts, sizes, timing and pairing information. The original document stays on the phone. Only the sandboxed worker is designed to decrypt the phone's input on the Mac. It runs offline, with networking and process creation denied, and encodes MP3 in memory. A private startup directory is used to load eSpeak before decryption. The worker releases MLX and exits after the job. The backend does not save documents, audio or transcripts to files or log their contents or job IDs. A hash of the random pairing credential persists on the Mac. The browser stores its credential, the key needed during a pending job, and its own library and finished recordings.
 
-The host accepts a single job at a time. It releases the encrypted recording on confirmed save, successful cancellation, service shutdown or ten minutes after completion. Restarting the host interrupts unfinished jobs. Limits include 15,000 segments, 450,000 characters, roughly 2 MB of encoded input before transport encoding and about 125 MB of MP3.
+The host accepts a single job at a time. It releases the encrypted recording on confirmed save, successful cancellation, service shutdown or ten minutes after completion or the last audio fetch. Restarting the host interrupts unfinished jobs. For large books, a single sandboxed worker produces a continuous MP3 and encrypts sections independently. The app checks their order, joins them and saves one recording. Keep enough free space for the final MP3 (about 36 MB per hour) and temporary storage. A dropped transfer can retry while the Mac still holds the result. Open the app within ten minutes of completion to collect it.
+
+Limits are based on text and audio rather than page count. Allow up to 100,000 segments, 2 million UTF-16 code units, 1,000 per spoken segment, roughly 8 MB of encoded input and 1 GiB of audio for multipart jobs. Very long books can hit storage or device memory limits first. The host and client must both be updated for long books.
 
 This assumes trusted devices, macOS, app files, browser, dependencies and key delivery through the private HTTPS host. It cannot exclude an administrator, software able to modify those files, a compromised process or OS-managed memory paging. Running the browser on the Mac also gives that browser the local library. For documents that must never reach the Mac, use **Prepare audio** on the phone and import directly from local files.
 

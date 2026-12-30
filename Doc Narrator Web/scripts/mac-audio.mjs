@@ -24,6 +24,7 @@ export function macAudio(_root, local) {
     job.child?.kill()
     job.ready?.(false)
     job.data = undefined
+    job.parts = []
   }
   function expire(job, ms) {
     clearTimeout(job.timer)
@@ -35,13 +36,16 @@ export function macAudio(_root, local) {
   function open(owner, lang) {
     const id = createHmac('sha256', ephemeral).update(owner).update(randomBytes(32)).digest('hex')
     const child = runKokoro(lang)
-    const job = { owner, id, child, completed: 0, submitted: false, failed: false }
+    const job = { parts: [], owner, id, child, completed: 0, submitted: false, failed: false }
     current = job
     expire(job, 45000)
     let buffer = Buffer.alloc(0),
       receiving = false,
       size = 0
     const fragments = []
+    let part,
+      offset = 0,
+      total = 0
     child.stdio[3].on('data', (chunk) => {
       if (current !== job) return
       if (!receiving) {
@@ -52,8 +56,28 @@ export function macAudio(_root, local) {
           buffer = buffer.subarray(32)
           job.ready(true)
         }
-        while (buffer.length >= 4) {
+        while (part || buffer.length >= 4) {
+          if (part) {
+            const copied = buffer.copy(part, offset)
+            offset += copied
+            buffer = buffer.subarray(copied)
+            if (offset < part.length) return
+            job.parts.push(part)
+            part = undefined
+            offset = 0
+            continue
+          }
           const n = buffer.readUInt32BE()
+          if (n === 0xfffffffe) {
+            if (buffer.length < 8) return
+            const length = buffer.readUInt32BE(4)
+            total += length
+            if (length <= 44 || length > 16000000 || total > 1074000000 || job.parts.length >= 512)
+              return child.kill()
+            part = Buffer.alloc(length)
+            buffer = buffer.subarray(8)
+            continue
+          }
           buffer = buffer.subarray(4)
           expire(job, 180000)
           if (n === 0xffffffff) {
@@ -111,7 +135,7 @@ export function macAudio(_root, local) {
       const chunks = []
       for await (const chunk of req) {
         size += chunk.length
-        if (size > 2800000) return error(413, 'Split the document into smaller sections.')
+        if (size > 10800000) return error(413, 'Mac input exceeds 8 MB.')
         chunks.push(chunk)
       }
       body = JSON.parse(Buffer.concat(chunks).toString())
@@ -167,7 +191,7 @@ export function macAudio(_root, local) {
     if (action === 'start') {
       if (job.submitted || typeof body.box !== 'string') return error(400, 'Invalid recording request.')
       const sealed = Buffer.from(body.box, 'base64')
-      if (sealed.length < 73 || sealed.length > 2000032) return error(413, 'Check the document size.')
+      if (sealed.length < 73 || sealed.length > 8000032) return error(413, 'Check the document size.')
       job.submitted = true
       expire(job, 180000)
       job.child.stdin.end(sealed)
@@ -175,11 +199,15 @@ export function macAudio(_root, local) {
     }
     if (action === 'status') return json(200, { completed: job.completed, ready: !!job.data })
     if (action === 'audio' && job.data) {
+      const data =
+        body.part === undefined ? job.data : Number.isInteger(body.part) && job.parts[body.part]
+      if (!data) return error(400, 'Invalid recording part.')
+      expire(job, lifetime)
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Length': job.data.length,
+        'Content-Length': data.length,
       })
-      return res.end(job.data)
+      return res.end(data)
     }
     return error(400, 'Recording unavailable.')
   }

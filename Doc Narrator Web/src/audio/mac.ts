@@ -93,13 +93,20 @@ export async function onMac(
   let id = resume?.id || ''
   if (!resume) {
     try {
-      const encoded = new TextEncoder().encode(JSON.stringify({ lines, voice }))
-      if (
-        encoded.length > 1999960 ||
-        lines.length > 15000 ||
-        lines.reduce((n, t) => n + t.length, 0) > 450000
+      const chars = lines.reduce((n, t) => n + t.length, 0)
+      const multipart = lines.length > 2000 || chars > 50000
+      if (lines.length > 100000 || chars > 2000000)
+        throw new JobError(
+          'Mac narration supports up to 100,000 sentences and 2 million characters per recording.',
+        )
+      if (lines.some((t) => t.length > 1000))
+        throw new JobError(
+          'A spoken sentence exceeds 1,000 characters. Check pronunciation replacements.',
+        )
+      const encoded = new TextEncoder().encode(
+        JSON.stringify({ lines, voice, ...(multipart ? { multipart: true } : {}) }),
       )
-        throw new JobError('Split the document into smaller sections.')
+      if (encoded.length > 7999960) throw new JobError('Mac narration text exceeds 8 MB.')
       report(0, 'Starting private Kokoro worker')
       const opened = await (await request('', 'open', { language: voice[0] }, signal)).json()
       id = opened.id
@@ -154,13 +161,44 @@ export async function onMac(
           if (!plain) throw Error()
           const end = 4 + new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(0)
           const track = JSON.parse(new TextDecoder().decode(plain.subarray(4, end)))
-          if (end >= plain.length || track.starts?.length !== doc.parts.length || track.voice !== voice)
-            throw Error()
+          if (track.starts?.length !== doc.parts.length || track.voice !== voice) throw Error()
+          if (track.parts) {
+            if (
+              end !== plain.length ||
+              !Number.isInteger(track.parts) ||
+              track.parts < 1 ||
+              track.parts > 512
+            )
+              throw Error()
+            const sections: ArrayBuffer[] = []
+            for (let part = 0; part < track.parts; part++) {
+              report(1, 'Saving Mac audio · ' + (part + 1) + ' of ' + track.parts)
+              const data = new Uint8Array(
+                await (await request(id, 'audio', { part }, signal)).arrayBuffer(),
+              )
+              const bytes = nacl.box.open(
+                data.subarray(24),
+                data.subarray(0, 24),
+                decode(peer),
+                decode(secret),
+              )
+              if (
+                !bytes ||
+                bytes.length <= 4 ||
+                new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0) !== part
+              )
+                throw new JobError('Could not verify the Mac audio section.')
+              sections.push(bytes.slice(4).buffer)
+            }
+            return { ...track, sections, blob: new Blob(sections, { type: 'audio/mpeg' }) }
+          }
+          if (end >= plain.length) throw Error()
           return {
             ...track,
             blob: new Blob([plain.subarray(end) as Uint8Array<ArrayBuffer>], { type: 'audio/mpeg' }),
           }
-        } catch {
+        } catch (e) {
+          if (e instanceof JobError || e instanceof TypeError || e instanceof DOMException) throw e
           throw new JobError('Could not verify the Mac recording.')
         }
       }

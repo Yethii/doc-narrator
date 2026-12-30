@@ -104,7 +104,7 @@ export function Updates({ update, settings = false }: { update: UpdateState; set
   return (
     <div className={settings ? 'stack update-settings' : 'update-banner'}>
       <div>
-        <strong>{settings ? 'Doc Narrator RC1 · ' + build?.slice(0, 8) : 'Update available'}</strong>
+        <strong>{settings ? 'Doc Narrator RC1.1 · ' + build?.slice(0, 8) : 'Update available'}</strong>
         <p role="status">{message || 'Trial build · Six features are being tested together.'}</p>
       </div>
       <div className="controls">

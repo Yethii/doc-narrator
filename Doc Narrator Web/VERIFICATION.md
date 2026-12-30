@@ -1,5 +1,30 @@
 # Doc Narrator Web verification
 
+## RC1.1 · long Mac recordings
+
+Build `bf2118d140d35a22` remains a trial. The test servers used disposable browser profiles and synthetic text only. Commands ran from the combined web project with one host in a separate shell for each test run.
+
+```sh
+npm --ignore-scripts run build
+PORT=4283 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4283 npm test -- long-mac.spec.ts mac-parent.spec.ts --reporter=line --output=/tmp/dn-long-tests3
+PORT=4284 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4284 npm test -- updates.spec.ts base.spec.ts --workers=2 --reporter=line --output=/tmp/dn-check-tests
+```
+
+The preliminary direct Blob storage design failed to save the multipart result in mobile-sized WebKit. That left the temporary Mac worker busy for the next test. The revised implementation stores byte arrays in the chunks store alongside the recording manifest in one transaction. It removes the chunks with the recording or document. A single MP3 encoder runs throughout each job.
+
+The 200-page synthetic PDF contained 583,200 extracted characters. The test starts real paired Kokoro generation, reloads, waits for progress and cancels deliberately. The separate completion fixture has 15,002 positions, including 15,000 numeric fragments skipped by paper mode. It checks two encrypted sections, offline playback into the final spoken sentence and removal of both sections. These tests do not measure full-book runtime, peak memory or storage on a physical iPad.
+
+The final build passed all six Mac cases and eight reader and update cases across Chromium and WebKit. Browser resource errors occurred during simulated disconnection.
+
+The deployed manifest, service worker, broker and Python worker matched the tested files. The WebKit smoke test against the private origin passed one case.
+
+```sh
+/usr/bin/python3 scripts/background.py enable
+TEST_URL="$NARRATOR_ORIGIN" npm test -- audit.spec.ts --project=webkit --reporter=line --output=/tmp/dn-long-private
+```
+
 ## RC1 · six features in one trial
 
 This combined build `c0207d489ed080ea` is pending [phone acceptance](docs/trial.md). The prior hosted release matched the local fallback manifest and service worker. A recursive comparison of the saved bundle against the hosted directory found no differences. The working fallback tag is `fallback-web-d4ec4e75`.
