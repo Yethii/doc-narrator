@@ -1,3 +1,5 @@
+import { Send } from './Transfer'
+import { Share } from 'lucide-react'
 import { useState } from 'react'
 import { Bookmark, Trash2, Download, Heart, Pen, FileAudio, BookOpen, RotateCcw } from 'lucide-react'
 import { Dialog, download, Cover } from './Common'
@@ -87,6 +89,12 @@ export function Menu({
             <Pen />
             Rename
           </button>
+          {!doc.starter && !!doc.recordings?.length && (
+            <button onClick={() => setMode('send')}>
+              <Share />
+              Share document and audio
+            </button>
+          )}
           <button onClick={exportFile}>
             <Download />
             {doc.starter ? 'Export text' : 'Save a copy'}
@@ -109,6 +117,8 @@ export function Menu({
           </button>
           {error && <p className="error">{error}</p>}
         </div>
+      ) : mode === 'send' ? (
+        <Send doc={doc} />
       ) : mode === 'rename' ? (
         <form
           className="stack"

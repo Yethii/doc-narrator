@@ -1,3 +1,4 @@
+import { isTransfer, readTransfer } from './transfer'
 import { importFile, makeDoc, parseText } from './parse'
 import type { Imported } from './store'
 
@@ -5,7 +6,14 @@ export async function filesToItems(files: Iterable<File>, update?: (text: string
   const items: Imported[] = []
   for (const file of files) {
     update?.('Opening ' + file.name)
-    items.push(await importFile(file, update))
+    if (await isTransfer(file)) {
+      if (items.length) throw Error('Choose one Doc Narrator transfer at a time.')
+      const transfer = await readTransfer(file, update)
+      items.push({ doc: transfer.doc, transfer })
+    } else {
+      if (items[0]?.transfer) throw Error('Choose one Doc Narrator transfer at a time.')
+      items.push(await importFile(file, update))
+    }
   }
   if (!items.length) throw Error('No files received. Try Choose files.')
   return items

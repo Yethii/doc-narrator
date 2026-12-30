@@ -27,7 +27,7 @@ export type Recording = {
   voice: string
   duration: number
   bytes: number
-  origin: 'Mac' | 'This device' | 'Earlier recording' | 'Sample'
+  origin: 'Mac' | 'This device' | 'Earlier recording' | 'Sample' | 'Transferred'
   created?: number
   paper?: boolean
 }
@@ -304,7 +304,7 @@ export async function saveDoc(doc: RecordInfo) {
   await tx.done
 }
 
-export type Imported = { doc: RecordInfo; source?: Blob }
+export type Imported = { doc: RecordInfo; source?: Blob; transfer?: import('./transfer').Incoming }
 export async function saveImports(items: Imported[]) {
   const originals = await Promise.all(
     items.map(async ({ doc, source }) => {
@@ -368,7 +368,7 @@ export function progressOf(d: RecordInfo) {
 export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
-function audioState(recordings: Recording[], selected?: string) {
+export function audioState(recordings: Recording[], selected?: string) {
   const active = recordings.find((item) => item.id === selected)
   return {
     recordings,

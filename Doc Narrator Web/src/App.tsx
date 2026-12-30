@@ -16,6 +16,8 @@ import {
 import { Updates, useUpdates } from './components/Updates'
 import { Brand, Busy, IconButton, Cover } from './components/Common'
 import { Library, type Section } from './components/Library'
+import { Review } from './components/Transfer'
+import { recoverTransfers, matches, installTransfer, type Incoming, type Match } from './data/transfer'
 import { Importer } from './components/Importer'
 import { ListeningMode } from './components/ListeningMode'
 import { Reader, SpeedDialog, type ReaderAction } from './components/Reader'
@@ -73,6 +75,7 @@ export default function App() {
   const [nightPDF, setNightPDF] = useState(localStorage.getItem('nightPDF') !== 'off')
   const [font, setFont] = useState(Number(localStorage.getItem('size')) || 21)
   const [notification, notify] = useState('')
+  const [incoming, setIncoming] = useState<{ input: Incoming; found: Match[] }>()
   const [prep, setPrep] = useState<Prep>()
   const [expanded, setExpanded] = useState(false)
   const running = useRef<{ id: string; remote: boolean; controller: AbortController } | null>(null)
@@ -143,6 +146,7 @@ export default function App() {
     }
     async function init() {
       await seed()
+      await recoverTransfers().catch(() => {})
       const database = await db
       const keys = await database.getAllKeys('packs')
       const voice = keys.includes(keyFor('voice'))
@@ -255,6 +259,13 @@ export default function App() {
     return () => document.removeEventListener('keydown', shortcuts)
   }, [reader, modal, panel])
   async function add(items: Imported[]) {
+    const input = items[0]?.transfer
+    if (input) {
+      const found = await matches(input, latest.current)
+      close()
+      setIncoming({ input, found })
+      return
+    }
     await saveImports(items)
     publish([...items.map((i) => i.doc), ...latest.current])
     setSection('Library')
@@ -651,6 +662,22 @@ export default function App() {
       )}
       {((update.installing && modal !== 'settings') || (update.show && !modal && !panel)) && (
         <Updates update={update} />
+      )}
+      {incoming && (
+        <Review
+          {...incoming}
+          close={() => setIncoming(undefined)}
+          save={async (match, replace, choice) => {
+            if (match && running.current?.id === match.doc.id)
+              throw Error('Finish preparing audio for this document first.')
+            if (match && player.get().id === match.doc.id) player.close()
+            const saved = await installTransfer(incoming.input, match, replace, choice)
+            publish([saved, ...latest.current.filter((d) => d.id !== saved.id)])
+            setIncoming(undefined)
+            setSection('Library')
+            open(saved)
+          }}
+        />
       )}
       {modal === 'add' && <Importer close={close} done={add} />}
       {modal === 'models' && (

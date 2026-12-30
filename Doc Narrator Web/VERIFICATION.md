@@ -1,5 +1,26 @@
 # Doc Narrator Web verification
 
+## Document and recording transfers · 2d0c3f8e608012fb
+
+Six tests passed in Chromium and mobile WebKit on a dedicated Mac host. A generated PDF and real Kokoro MP3 moved between separate browser libraries via a downloaded ZIP. The offline receiver reopened at the saved position, retained its bookmark note and played through the final cue. Reimport, cancellation, detection after renaming, document-only matches, identical audio, forced transaction abort, retry, storage key counts, damaged PDF rejection and existing share regressions passed. The hosted WebKit offline smoke test passed. Network errors were expected during offline checks.
+
+Physical AirDrop delivery, native share sheet compatibility, automatic iOS opening and a full-length book transfer remain unverified. The ZIP picker is the tested receiving path.
+
+```sh
+npm --ignore-scripts run build
+PORT=4287 node scripts/serve.mjs >/tmp/dn-send2host.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+TEST_URL=http://127.0.0.1:4287 npm test -- transfer.spec.ts share.spec.ts --reporter=line --output=/tmp/dn-send2results >/tmp/dn-send2test.log 2>&1; result=$?; tail -10 /tmp/dn-send2test.log; exit $result
+```
+
+```sh
+set -e
+/usr/bin/python3 scripts/background.py publish
+export NARRATOR_ORIGIN=$(tailscale status --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log("https://"+JSON.parse(d).Self.DNSName.replace(/\.$/,"")+":9443"))')
+curl -fs "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+TEST_URL="$NARRATOR_ORIGIN" npm test -- audit.spec.ts --project=webkit --reporter=line --output=/tmp/dn-sendhosted >/tmp/dn-sendhosted.log 2>&1
+tail -1 /tmp/dn-sendhosted.log
+```
+
 ## Active library layout and Mac pickup · 66c6110197fa0e15
 
 Before the fix, active playback applied the listening dialog button layout to the library. WebKit at 1194 × 834 reported negative horizontal and vertical clearance between the jacket and title. After separating the active row class, eight checks passed in Chromium and mobile WebKit. Active list and grid entries were checked at 1194 × 834, 834 × 1194, 1024 × 768 and 390 × 844. The same build passed Mac pickup after leaving the app, offline playback, local preparation and library resume. Physical iPad testing remains unverified.
