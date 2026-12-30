@@ -1,5 +1,17 @@
 # Doc Narrator Web verification
 
+## RC1.1 tablet toolbar · 32bf2bff2f5f25bb
+
+Six local checks passed in Chromium and mobile WebKit. The deployed manifest matched the build, and the hosted WebKit check passed. Toolbar captures matched byte for byte before and after scrolling an eight-page PDF at 834 × 1194 and 1194 × 834 with 2× scaling. The test also switched to Light and entered and exited listening mode. Desktop WebKit cannot verify the physical iPad status bar or reproduce its system overlay. This remains a trial.
+
+```sh
+npm --ignore-scripts run build
+PORT=4288 node scripts/serve.mjs
+TEST_URL=http://127.0.0.1:4288 npm test -- tablet-toolbar.spec.ts audit.spec.ts reader.spec.ts -g 'tablet reader|small phone|dark theme' --workers=2 --reporter=line --output=/tmp/dn-ipad-tests
+/usr/bin/python3 scripts/background.py publish
+TEST_URL="$NARRATOR_ORIGIN" npm test -- tablet-toolbar.spec.ts --project=webkit --reporter=line --output=/tmp/dn-ipad-hosted
+```
+
 ## RC1.1 · long Mac recordings
 
 Build `bf2118d140d35a22` remains a trial. The test servers used disposable browser profiles and synthetic text only. Commands ran from the combined web project with one host in a separate shell for each test run.
