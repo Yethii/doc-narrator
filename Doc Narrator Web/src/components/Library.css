@@ -268,7 +268,7 @@
   border: none;
   background: var(--soft);
 }
-.library .listening .row-play {
+.library .is-playing .row-play {
   background: var(--deep);
   color: var(--on);
 }

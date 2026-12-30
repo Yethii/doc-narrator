@@ -1,6 +1,8 @@
 # Doc Narrator Web RC1.1
 
-Build `44cba2b81321b3ee` allows 24 hours for encrypted pickup after Mac preparation ends. After **Mac started**, lock the device or switch apps. Reopen the same app to collect the audio before restarting the Mac host. On-device preparation requires the app in front.
+Build `66c6110197fa0e15` fixes overlapping artwork and text during playback in both library layouts and includes the 24-hour Mac pickup change.
+
+Earlier test build `44cba2b81321b3ee` allows 24 hours for encrypted pickup after Mac preparation ends. After **Mac started**, lock the device or switch apps. Reopen the same app to collect the audio before restarting the Mac host. On-device preparation requires the app in front.
 
 Earlier build `cc4fadde6be16a43` adds resumable Mac audio. Keep the same installed app open for continuous saves. In **Process on Mac**, compare the saved count with the generated count. After an interruption choose **Resume on Mac**. Check a complete book and locked-screen pickup on real hardware before promoting this candidate.
 

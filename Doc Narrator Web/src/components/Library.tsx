@@ -408,7 +408,7 @@ export function Library({ receive, docs, section, now, open, toggle, add, menu, 
           {filtered.map((d) => {
             const pct = progressOf(d)
             return (
-              <div key={d.id} className={'doc-row ' + (isCurrent(d) ? 'listening' : '')}>
+              <div key={d.id} className={'doc-row ' + (isCurrent(d) ? 'is-playing' : '')}>
                 <button className="doc-open" onClick={() => open(d)}>
                   <Jacket id={d.id} />
                   <span className="doc-info">

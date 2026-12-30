@@ -1,5 +1,15 @@
 # Doc Narrator Web verification
 
+## Active library layout and Mac pickup · 66c6110197fa0e15
+
+Before the fix, active playback applied the listening dialog button layout to the library. WebKit at 1194 × 834 reported negative horizontal and vertical clearance between the jacket and title. After separating the active row class, eight checks passed in Chromium and mobile WebKit. Active list and grid entries were checked at 1194 × 834, 834 × 1194, 1024 × 768 and 390 × 844. The same build passed Mac pickup after leaving the app, offline playback, local preparation and library resume. Physical iPad testing remains unverified.
+
+```sh
+npm --ignore-scripts run build
+PORT=4287 node scripts/serve.mjs >/tmp/dn-uihost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+TEST_URL=http://127.0.0.1:4287 npm test -- library-next.spec.ts long-mac.spec.ts reader.spec.ts -g 'active document|offline library resumes|long paper|on-device preparation runs' --reporter=line --output=/tmp/dn-uicheck >/tmp/dn-uicheck.log 2>&1; result=$?; tail -8 /tmp/dn-uicheck.log; exit $result
+```
+
 ## 24-hour encrypted pickup · 44cba2b81321b3ee
 
 The isolated Mac test ran two real Kokoro jobs from separately paired clients. With simulated wall time the wrong client was denied, the owner decrypted a section at 23 hours, acknowledgment removed it and an unclaimed section fetched at 23 hours expired by 25 hours. The test advances the host clock in the test process only.

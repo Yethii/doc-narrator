@@ -142,3 +142,47 @@ test('finishing a sample removes it from Unfinished and keeps it available to re
   await expect(page.locator('.sentence[data-current=true]')).toHaveAttribute('data-index', '0')
   await button(page, 'Pause').tap()
 })
+
+test('active document separates its cover, title and metadata on iPad', async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 })
+  await ready(page)
+  await button(page, 'Play now').tap()
+  await expect(button(page, 'Pause')).toBeVisible()
+  await page.locator('.back').tap()
+  const active = page
+    .locator('.doc-row')
+    .filter({ has: page.locator('.doc-info strong svg') })
+    .first()
+  await expect(active).toBeVisible()
+  for (const [width, height] of [
+    [1194, 834],
+    [834, 1194],
+    [1024, 768],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height })
+    for (const grid of [false, true]) {
+      await button(page, grid ? 'Grid view' : 'List view').tap()
+      const layout = await active.evaluate((row) => {
+        const rect = (sel: string) => row.querySelector(sel)!.getBoundingClientRect()
+        const cover = rect('.jacket'),
+          title = rect('.doc-info strong'),
+          meta = rect('.doc-info .meta'),
+          open = rect('.doc-open')
+        return {
+          gapX: title.left - cover.right,
+          gapY: title.top - cover.bottom,
+          width: title.width,
+          open: open.width,
+          meta: meta.top - title.bottom,
+          inside: meta.bottom <= open.bottom + 1,
+        }
+      })
+      expect(layout, JSON.stringify({ grid, width, layout })).toMatchObject({ inside: true })
+      expect(grid ? layout.gapY : layout.gapX).toBeGreaterThanOrEqual(8)
+      expect(layout.width).toBeGreaterThan(90)
+      expect(layout.meta).toBeGreaterThanOrEqual(0)
+      if (grid) expect(layout.width).toBeGreaterThanOrEqual(layout.open - 1)
+    }
+  }
+})
