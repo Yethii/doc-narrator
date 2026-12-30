@@ -1,5 +1,24 @@
 # Doc Narrator Web verification
 
+## Finish saving offline · fdfa8eb4080e4f0c
+
+Four isolated Chromium and mobile WebKit tests passed with real Mac Kokoro. The test delayed the last download, checked that the ring did not say 100%, simulated a library transaction failure, disconnected the browser and finished saving through the Live voice control. Playback after offline reload reached the last cue. Partial resume and deletion also passed. The initial test used the wrong label for the Live control and exposed a busy host after a missed cleanup request. The corrected run passed with the host change. The hosted WebKit offline smoke check passed. Publication preserved the running broker, so the extra busy-job cleanup takes effect at its next restart. Physical iPad and recovery of any older uncollected job remain unverified.
+
+```sh
+npm --ignore-scripts run build
+PORT=4283 node scripts/serve.mjs >/tmp/dn-finishhost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+DN_FAIL_PUBLISH=1 TEST_URL=http://127.0.0.1:4283 npm test -- long-mac.spec.ts -g 'long paper|Mac section' --reporter=line --output=/tmp/dn-finishresults >/tmp/dn-finishtest.log 2>&1; result=$?; tail -15 /tmp/dn-finishtest.log; exit $result
+```
+
+```sh
+set -e
+/usr/bin/python3 scripts/background.py publish
+export NARRATOR_ORIGIN=$(tailscale status --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log("https://"+JSON.parse(d).Self.DNSName.replace(/\.$/,"")+":9443"))')
+curl -fs "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+TEST_URL="$NARRATOR_ORIGIN" npm test -- audit.spec.ts --project=webkit --reporter=line --output=/tmp/dn-finishhosted >/tmp/dn-finishhosted.log 2>&1
+tail -1 /tmp/dn-finishhosted.log
+```
+
 ## Resumable Mac audio · cc4fadde6be16a43
 
 Production build passed. Ten checks passed across Chromium and mobile WebKit on a dedicated loopback host with real sandboxed MLX Kokoro. Two additional quota retry checks passed. The tests use synthetic inputs.

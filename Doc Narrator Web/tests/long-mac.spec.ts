@@ -65,6 +65,33 @@ for (const interrupt of [false, true])
         if (r.url().endsWith('/api/narration') && r.postDataJSON()?.part !== undefined)
           parts.push(r.postDataJSON().part)
       })
+      const failPublish = !interrupt && process.env.DN_FAIL_PUBLISH === '1'
+      if (failPublish)
+        await p.evaluate(() => {
+          const original = IDBDatabase.prototype.transaction
+          IDBDatabase.prototype.transaction = function (stores, mode, opts) {
+            if (
+              mode === 'readwrite' &&
+              Array.isArray(stores) &&
+              stores.includes('tracks') &&
+              stores.includes('chunks')
+            ) {
+              IDBDatabase.prototype.transaction = original
+              throw new DOMException('Simulated library failure', 'QuotaExceededError')
+            }
+            return original.call(this, stores, mode, opts)
+          }
+          const fetchData = window.fetch.bind(window)
+          window.fetch = async (url, init) => {
+            if (
+              url === '/api/narration' &&
+              typeof init?.body === 'string' &&
+              JSON.parse(init.body).part === 1
+            )
+              await new Promise((resolve) => setTimeout(resolve, 2500))
+            return fetchData(url, init)
+          }
+        })
       const quota = !interrupt && process.env.DN_TEST_QUOTA === '1'
       if (quota)
         await p.evaluate(() => {
@@ -107,6 +134,16 @@ for (const interrupt of [false, true])
         await button(p, 'Process on Mac').tap()
         await expect(p.getByText(/Saved through sentence 2000 of 15002/)).toBeVisible()
         await button(p, 'Resume on Mac').tap()
+      }
+      if (failPublish) {
+        const ring = p.locator('.prep').first()
+        await expect(ring).toHaveAttribute('title', /Downloading section 2/, { timeout: 90000 })
+        await expect(ring).not.toContainText('100%')
+        await expect(p.getByText(/Could not prepare audio.*Simulated library failure/)).toBeVisible()
+        await p.context().setOffline(true)
+        await button(p, 'Voice and saved audio').tap()
+        await expect(p.getByText('All sections downloaded')).toBeVisible()
+        await button(p, 'Finish saving on this device').tap()
       }
       await expect(p.locator('.voice-btn')).toContainText('Saved audio', { timeout: 90000 })
       expect(parts).toEqual(interrupt ? [0, 1, 0] : [0, 1])

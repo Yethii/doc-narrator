@@ -103,6 +103,16 @@ export async function onMac(
   let id = resume?.id || ''
   let checkpoint = resume?.checkpoint
   let draft = await macDraft(doc.id)
+  // All sections have already been verified and committed. Publishing the
+  // original take needs neither the current dictionary nor a live Mac.
+  if (
+    draft &&
+    draft.starts.length === doc.parts.length &&
+    draft.voice === voice &&
+    draft.paper === paper &&
+    (!resume || checkpoint?.id === draft.id)
+  )
+    return draft
   if (!resume) {
     try {
       const chars = lines.reduce((n, t) => n + t.length, 0)
@@ -127,7 +137,6 @@ export async function onMac(
         throw new JobError(
           'Use the original voice, paper settings and pronunciations or discard the unfinished Mac audio first.',
         )
-      if (draft?.starts.length === lines.length) return draft
       const offset = draft?.starts.length || 0
       const fraction = offset / lines.length
       report(fraction, 'Starting private Kokoro worker')
@@ -222,6 +231,16 @@ export async function onMac(
         const { secret, peer } = JSON.parse(local)
         let part = draft.parts - checkpoint.base
         while (part < available) {
+          report(
+            fraction,
+            'Downloading section ' +
+              (part + 1) +
+              ' of ' +
+              available +
+              ' · ' +
+              draft.starts.length +
+              ' sentences saved',
+          )
           const data = new Uint8Array(await (await request(id, 'audio', { part }, signal)).arrayBuffer())
           const plain = nacl.box.open(
             data.subarray(24),
@@ -264,7 +283,7 @@ export async function onMac(
         if (draft.starts.length === doc.parts.length) return draft
         if (failed || ready) throw new JobError('Mac stopped before the end.')
       } else if (ready) {
-        report(1, 'Saving encrypted Mac recording')
+        report(1, 'Downloading encrypted Mac recording')
         const sealed = new Uint8Array(await (await request(id, 'audio', {}, signal)).arrayBuffer())
         const local = await database.get('meta', secretKey(id))
         if (!local) throw new JobError('This browser no longer has the recording key.')
@@ -290,7 +309,7 @@ export async function onMac(
               throw Error()
             const sections: ArrayBuffer[] = []
             for (let part = 0; part < track.parts; part++) {
-              report(1, 'Saving Mac audio · ' + (part + 1) + ' of ' + track.parts)
+              report(1, 'Downloading Mac audio · ' + (part + 1) + ' of ' + track.parts)
               const data = new Uint8Array(
                 await (await request(id, 'audio', { part }, signal)).arrayBuffer(),
               )
@@ -322,14 +341,16 @@ export async function onMac(
       }
       report(
         fraction,
-        high
-          ? 'Mac · ' +
+        high >= doc.parts.length
+          ? 'Mac finished speaking · Waiting for the recording'
+          : high
+            ? 'Mac · ' +
               high +
               ' of ' +
               doc.parts.length +
               ' sentences' +
               (draft?.parts ? ' · ' + draft.starts.length + ' saved' : '')
-          : 'Mac · Loading Kokoro 82M',
+            : 'Mac · Loading Kokoro 82M',
       )
     } catch (e) {
       if (e instanceof JobError) {

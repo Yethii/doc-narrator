@@ -267,6 +267,7 @@ export default function App() {
     if (player.get().id === d.id) player.close()
     try {
       await dropDoc(d.id)
+      localStorage.removeItem('macIssue/' + d.id)
     } catch (e) {
       notify('Could not delete this copy. ' + message(e))
       return
@@ -367,7 +368,7 @@ export default function App() {
           )
         : await localRecording(d, lines, voice, paper, signal, report)
       if (signal.aborted) return
-      report(1, 'Saving audio')
+      report(1, 'Saving to this device')
       const changes = await addTrack(
         d.id,
         track,
@@ -384,6 +385,7 @@ export default function App() {
       )
       const job = pendingMac()
       if (remote && job?.docId === d.id) clearMac(job.id)
+      if (remote) localStorage.removeItem('macIssue/' + d.id)
       patch(d.id, changes, false)
       const saved = latest.current.find((x) => x.id === d.id)
       if (saved && player.get().id === d.id && changes.activeRecording === changes.recordings[0].id)
@@ -391,6 +393,13 @@ export default function App() {
       notify('Audio saved on this device. Available offline in Audio options.')
     } catch (e) {
       if (!signal.aborted) {
+        if (remote) {
+          try {
+            localStorage.setItem('macIssue/' + d.id, message(e).slice(0, 300))
+          } catch {
+            /* Storage may be full. */
+          }
+        }
         notify('Could not prepare audio. ' + message(e))
         if (remote && !pendingMac()) {
           const draft = await pendingLocal()
@@ -460,6 +469,7 @@ export default function App() {
       </main>
     )
   const waiting = prep && !prep.remote && synth.recordingQueued
+  const finishing = prep?.remote && prep.done >= 1
   const percent = prep && prep.done > 0 && prep.done < 0.01 ? '<1' : Math.floor((prep?.done || 0) * 100)
   const ring = prep && (
     <button
@@ -479,7 +489,7 @@ export default function App() {
           strokeDasharray={Math.max(2, prep.done * 100) + ' 100'}
         />
       </svg>
-      <span>{prep.done ? percent + '%' : prep.remote ? 'Mac' : '…'}</span>
+      <span>{finishing ? '…' : prep.done ? percent + '%' : prep.remote ? 'Mac' : '…'}</span>
     </button>
   )
   const details = prep && expanded && (
@@ -494,9 +504,10 @@ export default function App() {
           </small>
         )}
         <small>
-          {percent}% · {prep.elapsed}s · {prep.remote ? 'Keep Mac on' : 'Keep app open'}
+          {!finishing && percent + '% · '}
+          {prep.elapsed}s · Keep app open
         </small>
-        <progress value={prep.done || undefined} max={1} />
+        <progress value={finishing ? undefined : prep.done || undefined} max={1} />
       </button>
       <IconButton label="Cancel preparation" onClick={prep.cancel}>
         <X />

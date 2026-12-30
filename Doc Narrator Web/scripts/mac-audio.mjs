@@ -178,6 +178,9 @@ export function macAudio(_root, local) {
       return json(200, { removed: true })
     }
     if (action === 'open') {
+      // A fully acknowledged take is already durable on its owner device.
+      // A failed library update or an offline client can miss the final cancel.
+      if (current?.data && current.released && current.released === current.parts.length) clear(current)
       if (current && (!current.failed || current.parts.some(Boolean)))
         return error(409, 'The Mac is busy. Finish or cancel the current recording first.')
       if (current) clear(current)

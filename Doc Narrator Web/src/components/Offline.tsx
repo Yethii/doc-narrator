@@ -229,6 +229,8 @@ export function AudioOptions({
   const [error, setError] = useState('')
   const current = prep?.id === doc.id
   const [unfinished, setUnfinished] = useState<Awaited<ReturnType<typeof macDraft>>>()
+  const complete = unfinished && unfinished.starts.length === doc.parts.length
+  const issue = !current && localStorage.getItem('macIssue/' + doc.id)
   const [confirmDrop, setConfirmDrop] = useState(false)
   useEffect(() => {
     let live = true
@@ -274,19 +276,37 @@ export function AudioOptions({
           </button>
         </div>
       )}
+      {issue && !complete && (
+        <p className="error" role="alert">
+          Last Mac attempt · {issue}
+        </p>
+      )}
       {unfinished && !current && (
         <div className="pack stack">
-          <strong>Unfinished Mac audio</strong>
+          <strong>{complete ? 'All sections downloaded' : 'Unfinished Mac audio'}</strong>
           <p>
             Saved through sentence {unfinished.starts.length} of {doc.parts.length} on this device ·{' '}
-            {(unfinished.bytes / 1e6).toFixed(2)} MB. Resume with the same voice and reading settings.
+            {(unfinished.bytes / 1e6).toFixed(2)} MB.{' '}
+            {complete
+              ? 'Finish saving to make this recording playable. No Mac connection needed.'
+              : 'Resume with the same voice and reading settings.'}
           </p>
+          {complete && (
+            <button
+              className="primary fill"
+              disabled={!!prep}
+              onClick={() => prepare(unfinished.voice, true, unfinished.paper)}
+            >
+              Finish saving on this device
+            </button>
+          )}
           <button
             className="soft-btn"
             onClick={async () => {
               if (!confirmDrop) return setConfirmDrop(true)
               try {
                 await discardMacDraft(doc.id, unfinished.id)
+                localStorage.removeItem('macIssue/' + doc.id)
                 setUnfinished(undefined)
                 setConfirmDrop(false)
               } catch {
@@ -315,7 +335,7 @@ export function AudioOptions({
                   {prep.stage}. Keep this app open to save progress. Return within 10 minutes if the Mac
                   finishes or stops.
                 </p>
-              ) : mac ? (
+              ) : complete ? null : mac ? (
                 <div className="pack stack">
                   <strong>Kokoro 82M · BF16 on your Mac</strong>
                   <p>
@@ -495,7 +515,10 @@ export function AudioOptions({
                 {prep.stage} · {prep.elapsed}s ·{' '}
                 {prep.remote ? 'Keep your Mac running.' : 'Keep this app open.'}
               </p>
-              <progress value={prep.done || undefined} max={1} />
+              <progress
+                value={prep.remote && prep.done >= 1 ? undefined : prep.done || undefined}
+                max={1}
+              />
               <button className="soft-btn" onClick={prep.cancel}>
                 Cancel preparation
               </button>
