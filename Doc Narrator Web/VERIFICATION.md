@@ -1,5 +1,24 @@
 # Doc Narrator Web verification
 
+## Independent PDF browsing · 1809ce62f91fcaa8
+
+Ten isolated Chromium and mobile WebKit checks passed. Real Mac Kokoro generated a five-page recording. During offline playback the test scrolled to the end, waited for the next sentence, tapped Locate, verified the next automatic page transition without pause or seek events, tapped a different sentence and located again while paused. The toolbar fit widths of 320, 390, 834 and 1194 pixels. Two hosted WebKit layout and navigation checks passed. Physical iPad swipes and live system speech remain unverified.
+
+```sh
+npm --ignore-scripts run build
+PORT=4287 node scripts/serve.mjs >/tmp/dn-locatehost.log 2>&1 & host=$!; trap 'kill "$host"' EXIT
+TEST_URL=http://127.0.0.1:4287 npm test -- pdf-follow.spec.ts tablet-toolbar.spec.ts reader.spec.ts navigator.spec.ts base.spec.ts -g 'browse a PDF|tablet reader|dark theme|offline PDF page|import PDF while offline' --reporter=line --output=/tmp/dn-locateres >/tmp/dn-locatetest.log 2>&1; result=$?; tail -12 /tmp/dn-locatetest.log; exit $result
+```
+
+```sh
+set -e
+/usr/bin/python3 scripts/background.py publish
+export NARRATOR_ORIGIN=$(tailscale status --json | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log("https://"+JSON.parse(d).Self.DNSName.replace(/\.$/,"")+":9443"))')
+curl -fs "$NARRATOR_ORIGIN/release.json" | cmp - dist/release.json
+TEST_URL="$NARRATOR_ORIGIN" npm test -- tablet-toolbar.spec.ts navigator.spec.ts -g 'tablet reader|offline PDF page' --project=webkit --reporter=line --output=/tmp/dn-locatehosted >/tmp/dn-locatehosted.log 2>&1
+tail -1 /tmp/dn-locatehosted.log
+```
+
 ## Document and recording transfers · 2d0c3f8e608012fb
 
 Six tests passed in Chromium and mobile WebKit on a dedicated Mac host. A generated PDF and real Kokoro MP3 moved between separate browser libraries via a downloaded ZIP. The offline receiver reopened at the saved position, retained its bookmark note and played through the final cue. Reimport, cancellation, detection after renaming, document-only matches, identical audio, forced transaction abort, retry, storage key counts, damaged PDF rejection and existing share regressions passed. The hosted WebKit offline smoke test passed. Network errors were expected during offline checks.

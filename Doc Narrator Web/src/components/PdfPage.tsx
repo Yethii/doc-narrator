@@ -6,7 +6,8 @@ import { Busy } from './Common'
 type PDF = Awaited<ReturnType<typeof openPDF>>
 type Props = {
   doc: RecordInfo
-  target: { page: number; focus: boolean }
+  target: { page: number; sentence?: number }
+  positioned: { current: number }
   continuous: boolean
   onPage: (page: number) => void
   index: number
@@ -22,6 +23,7 @@ function Sheet({
 }: { pdf: PDF; page: number; indices: number[] } & Pick<Props, 'doc' | 'index' | 'jump'>) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [error, setError] = useState('')
+  const gesture = useRef<{ x: number; y: number; dragged: boolean } | null>(null)
   const [painted, setPainted] = useState(false)
   useEffect(() => {
     let stopped = false,
@@ -70,7 +72,21 @@ function Sheet({
               aria-label={'Read sentence ' + (i + 1)}
               tabIndex={i === index && j === 0 ? 0 : -1}
               className={'pdf-hit ' + (i === index ? 'on' : '')}
-              onClick={() => jump(i)}
+              onPointerDown={(e) => {
+                gesture.current = { x: e.clientX, y: e.clientY, dragged: false }
+              }}
+              onPointerMove={(e) => {
+                const start = gesture.current
+                if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8)
+                  start.dragged = true
+              }}
+              onPointerCancel={() => {
+                if (gesture.current) gesture.current.dragged = true
+              }}
+              onClick={(e) => {
+                if (!e.detail || !gesture.current?.dragged) jump(i)
+                gesture.current = null
+              }}
               style={{
                 left: x * 100 + '%',
                 top: y * 100 + '%',
@@ -84,7 +100,7 @@ function Sheet({
   )
 }
 
-export default function PdfPage({ doc, target, continuous, onPage, index, jump }: Props) {
+export default function PdfPage({ doc, target, positioned, continuous, onPage, index, jump }: Props) {
   const [pdf, setPdf] = useState<PDF>()
   const [error, setError] = useState('')
   const root = useRef<HTMLDivElement>(null)
@@ -163,15 +179,15 @@ export default function PdfPage({ doc, target, continuous, onPage, index, jump }
     if (!sheet) return
     const box = sheet.getBoundingClientRect(),
       viewport = pane.getBoundingClientRect()
-    const bounds =
-      target.focus && doc.parts[index].page === target.page ? doc.parts[index].bounds?.[0] : undefined
+    const bounds = target.sentence !== undefined ? doc.parts[target.sentence]?.bounds?.[0] : undefined
     if (bounds) {
       const y = box.top - viewport.top + bounds[1] * box.height
       if (y < 0 || y + bounds[3] * box.height > pane.clientHeight)
         pane.scrollTop += y - pane.clientHeight * 0.3
     } else pane.scrollTop += box.top - viewport.top - 8
+    positioned.current = pane.scrollTop
     onPage(target.page)
-  }, [target, continuous, onPage, doc.parts, index])
+  }, [target, continuous, onPage, doc.parts, positioned])
   if (error) return <p className="error">{error}</p>
   const pages = continuous ? parts.map((_, i) => i + 1) : [target.page]
   return (

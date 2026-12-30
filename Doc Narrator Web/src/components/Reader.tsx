@@ -1,5 +1,6 @@
 import { type ReactNode, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  LocateFixed,
   Headphones,
   ChevronLeft,
   ChevronRight,
@@ -41,10 +42,13 @@ type Props = {
 export function Reader({ ring, details, doc, now, back, action, font, continuous }: Props) {
   const [pdf, setPdf] = useState(doc.kind === 'PDF')
   const [page, setPage] = useState(doc.parts[doc.pos]?.page || 1)
-  const [target, setTarget] = useState({ page, focus: true })
-  function go(n: number, focus = false) {
+  const following = useRef(true)
+  const positioned = useRef(0)
+  const [target, setTarget] = useState<{ page: number; sentence?: number }>({ page, sentence: doc.pos })
+  function go(n: number, sentence?: number) {
+    following.current = sentence !== undefined
     setPage(n)
-    setTarget({ page: n, focus })
+    setTarget({ page: n, sentence })
   }
   const lastLayout = useRef(continuous)
   useEffect(() => {
@@ -90,7 +94,7 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
   const pane = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (pdf) {
-      go(active.page || 1, true)
+      if (following.current) go(active.page || 1, index)
       return
     }
     const el = pane.current?.querySelector<HTMLElement>('[data-current="true"]')
@@ -101,7 +105,7 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
       el.scrollIntoView({ block: 'center', behavior: 'instant' })
   }, [index, pdf, active.page])
   function reveal(i: number) {
-    if (pdf) go(doc.parts[i].page || 1, true)
+    if (pdf) go(doc.parts[i].page || 1, i)
     else
       pane.current
         ?.querySelector<HTMLElement>('[data-index="' + i + '"]')
@@ -187,12 +191,27 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
       )}
       {doc.kind === 'PDF' && (
         <div className="pdf-bar controls">
-          <button className="soft-btn" onClick={() => setPdf(!pdf)}>
+          <button
+            className="soft-btn"
+            onClick={() => {
+              following.current = true
+              setPdf(!pdf)
+            }}
+          >
             {pdf ? <BookOpen /> : <FileText />}
             {pdf ? 'Open reading view' : 'Open original PDF'}
           </button>
           {pdf && (
             <>
+              <button
+                className="soft-btn locate"
+                title="Locate current sentence"
+                aria-label="Locate current sentence"
+                onClick={() => reveal(index)}
+              >
+                <LocateFixed />
+                <span>Locate</span>
+              </button>
               <IconButton label="Previous page" disabled={page <= 1} onClick={() => go(page - 1)}>
                 <ChevronLeft />
               </IconButton>
@@ -214,16 +233,27 @@ export function Reader({ ring, details, doc, now, back, action, font, continuous
           )}
         </div>
       )}
-      <div className={'pages ' + (pdf ? 'original' : '')} ref={pane}>
+      <div
+        className={'pages ' + (pdf ? 'original' : '')}
+        ref={pane}
+        onScroll={(e) => {
+          if (pdf && Math.abs(e.currentTarget.scrollTop - positioned.current) > 1)
+            following.current = false
+        }}
+      >
         {pdf ? (
           <Suspense fallback={<Busy />}>
             <PDF
               doc={doc}
               target={target}
+              positioned={positioned}
               continuous={continuous}
               onPage={setPage}
               index={index}
-              jump={(i) => player.jump(i, true)}
+              jump={(i) => {
+                player.jump(i, true)
+                reveal(i)
+              }}
             />
           </Suspense>
         ) : (

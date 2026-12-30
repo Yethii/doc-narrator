@@ -65,7 +65,7 @@ Older `.doc` files need conversion to `.docx`. Password-protected, damaged and i
 
 Pure black (**Dark**) and continuous vertical scrolling are the defaults. **Settings → Appearance** also offers Graphite, Midnight, Ember, Plum, Light, Sepia and Auto. Your selection stays on this device. **Reading settings → PDF pages** switches between vertical scrolling and single pages. **Darken PDF pages** applies a color filter in dark mode. Turn it off for documents where original colors matter.
 
-**Open reading view** switches to reflowed text. **Open original PDF** returns to the printed layout. Scrolling updates the page menu independently of narration. Tap the text to start playback there. Only nearby pages are rendered to limit memory use.
+**Open reading view** switches to reflowed text. **Open original PDF** returns to the printed layout. Scroll, use the page arrows or pick a page to browse while narration continues. The view stays where you browse across sentence changes. Tap **Locate** (the crosshair beside the page controls on smaller screens) to return to the current sentence and resume following without seeking or changing play/pause state. Tap a sentence to start playback there. Only nearby pages are rendered to limit memory use.
 
 ## Preparing audio on a Mac
 

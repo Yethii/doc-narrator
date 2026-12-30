@@ -2475,3 +2475,32 @@ progress::-webkit-progress-value {
   margin: 0 14px 14px;
   line-height: 1.5;
 }
+
+/* Keep the locator in the existing toolbar, even on a narrow phone. */
+.pdf-bar .locate {
+  gap: 5px;
+}
+@media (max-width: 570px) {
+  .pdf-bar .locate span {
+    display: none;
+  }
+  .pdf-bar .locate {
+    padding: 0;
+    width: 34px;
+    flex: none;
+  }
+  .pdf-bar .locate svg {
+    display: block;
+    width: 18px;
+  }
+  .pdf-bar .choice,
+  .pdf-bar .choice select {
+    min-width: 0;
+  }
+}
+@media (max-width: 365px) {
+  .pdf-bar .soft-btn:first-child {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}
